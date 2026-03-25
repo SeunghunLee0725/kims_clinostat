@@ -1,0 +1,32 @@
+< 클리노스탯 장비 속도(rpm) 변경 방법 >
+1. 내부 회전자 or 외부 회전자 중 속도를 변경할 USB 포트 연결
+   (2개 동시 변경 X, 따로 진행)
+2. SigmaWin + English Edition 프로그램 실행
+3. 'Search' 클릭 -> Search Condition Setting 창 열림 확인
+4. 'Search' 클릭 
+5. 검색된 클리노스탯 선택 후 'Connect' 클릭
+6. 'Parameters(U)' 클릭 후 'Edit Parameters(U)' 클릭
+7. 'Speed(Pn3xx-)' 클릭
+8. 두 번째 줄(No. Pn301) 체크 후 'AXIS#00 Input value' 항목의 숫자 더블 클릭
+9. Input value 숫자 입력 후 'OK' 클릭
+10. 'Write' 클릭하여 속도 변경
+- 내부 회전자: 감속기로 인해 입력한 rpm 값의 1/3
+Ex. 목표: 10 rpm -> 30 rpm 입력
+Ex. 목표: 5 rpm -> 15 rpm 입력
+Ex. 목표: 3 rpm -> 9 rpm 입력
+- 외부 회전자: 감속기로 인해 입력한 rpm 값의 1/50
+Ex. 목표: 10 rpm -> 500 rpm 입력
+Ex. 목표: 7 rpm -> 350 rpm 입력
+Ex. 목표: 3 rpm -> 150
+11. 프로그램 종료
+
+2025.06.05 조건
+내측 10 rpm / 외측 7 rpm
+SV: 내측: 30 / 외측: 350
+
+2025.11.27 조건
+내측 3 rpm / 외측 3 rpm
+
+2025.12.17 조건
+내측 3.333333 rpm / 외측 9 rpm
+SV: 내측: 10 / 외측: 450
