@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clinostat Controller</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --card: #0f3460;
+    --accent: #e94560;
+    --green: #0cca4a;
+    --blue: #4cc9f0;
+    --orange: #f8961e;
+    --text: #eee;
+    --text-dim: #999;
+    --radius: 10px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header {
+    background: var(--surface);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 2px solid var(--card);
+  }
+  header h1 { font-size: 1.4em; font-weight: 600; }
+  .status-bar {
+    display: flex;
+    gap: 20px;
+    font-size: 0.85em;
+  }
+  .status-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    margin-right: 5px;
+    background: #555;
+  }
+  .status-dot.on { background: var(--green); }
+
+  .main {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 16px;
+    padding: 16px;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+
+  /* --- 좌측 패널 --- */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 16px;
+    border: 1px solid #2a2a4a;
+  }
+  .card h3 {
+    font-size: 0.9em;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .form-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .form-row label {
+    width: 90px;
+    font-size: 0.85em;
+    color: var(--text-dim);
+  }
+  select, input[type="number"], input[type="text"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.9em;
+    flex: 1;
+    min-width: 0;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--blue); }
+
+  .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+  button {
+    border: none;
+    border-radius: 6px;
+    padding: 8px 16px;
+    cursor: pointer;
+    font-size: 0.85em;
+    font-weight: 600;
+    transition: opacity 0.2s;
+  }
+  button:hover { opacity: 0.85; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-connect { background: var(--blue); color: #000; }
+  .btn-disconnect { background: #555; color: #fff; }
+  .btn-test { background: var(--orange); color: #000; }
+  .btn-refresh { background: #333; color: #ccc; font-size: 0.8em; padding: 6px 10px; }
+
+  .btn-start {
+    background: var(--green);
+    color: #000;
+    font-size: 1.1em;
+    padding: 14px;
+    width: 100%;
+  }
+  .btn-stop {
+    background: var(--accent);
+    color: #fff;
+    font-size: 1.1em;
+    padding: 14px;
+    width: 100%;
+  }
+
+  /* --- 우측: 모니터 --- */
+  .monitor {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .monitor-top {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 12px;
+  }
+  .metric-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 16px;
+    text-align: center;
+    border: 1px solid #2a2a4a;
+  }
+  .metric-card .label { font-size: 0.8em; color: var(--text-dim); margin-bottom: 4px; }
+  .metric-card .value {
+    font-size: 1.8em;
+    font-weight: 700;
+    font-family: 'Consolas', monospace;
+  }
+  .metric-card .unit { font-size: 0.7em; color: var(--text-dim); }
+  .outer-color { color: var(--blue); }
+  .inner-color { color: var(--green); }
+  .time-color { color: var(--orange); }
+
+  .chart-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 16px;
+    border: 1px solid #2a2a4a;
+    flex: 1;
+    min-height: 300px;
+  }
+  .chart-card canvas { width: 100% !important; }
+
+  .sensor-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  .sensor-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 14px;
+    text-align: center;
+    border: 1px solid #2a2a4a;
+  }
+  .sensor-card .label { font-size: 0.75em; color: var(--text-dim); }
+  .sensor-card .value {
+    font-size: 1.3em;
+    font-weight: 600;
+    font-family: 'Consolas', monospace;
+    color: var(--accent);
+  }
+
+  .func-desc {
+    font-size: 0.75em;
+    color: var(--text-dim);
+    font-family: 'Consolas', monospace;
+    margin-top: 4px;
+    padding: 6px 8px;
+    background: var(--bg);
+    border-radius: 4px;
+  }
+
+  /* --- 논문 메트릭 카드 --- */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .metric-paper {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 14px;
+    border: 1px solid #2a2a4a;
+    min-height: 280px;
+    display: flex;
+    flex-direction: column;
+  }
+  .metric-paper h4 {
+    font-size: 0.85em;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .metric-paper h4 .target {
+    font-size: 0.7em;
+    color: var(--orange);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .metric-paper .body { flex: 1; position: relative; min-height: 0; }
+
+  .I5-gauge {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .I5-gauge .col {
+    background: var(--bg);
+    border-radius: 6px;
+    padding: 12px;
+    text-align: center;
+  }
+  .I5-gauge .col .lbl { font-size: 0.7em; color: var(--text-dim); }
+  .I5-gauge .col .val {
+    font-size: 1.8em;
+    font-weight: 700;
+    font-family: 'Consolas', monospace;
+    margin: 6px 0;
+  }
+  .I5-gauge .val.good { color: var(--green); }
+  .I5-gauge .val.warn { color: var(--orange); }
+  .I5-gauge .val.bad  { color: var(--accent); }
+
+  .summary-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 0.72em;
+    text-align: center;
+  }
+  .summary-row .pair {
+    background: var(--bg);
+    border-radius: 4px;
+    padding: 6px 4px;
+  }
+  .summary-row .pair .k { color: var(--text-dim); }
+  .summary-row .pair .v { font-family: 'Consolas', monospace; }
+
+  #sphereDiv { width: 100%; height: 100%; min-height: 240px; }
+
+  /* --- 카메라 카드 --- */
+  .cam-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 12px;
+    border: 1px solid #2a2a4a;
+  }
+  .cam-card h3 {
+    font-size: 0.9em;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cam-wrap {
+    position: relative;
+    width: 100%;
+    background: #000;
+    border-radius: 6px;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .cam-wrap img { width: 100%; height: 100%; object-fit: contain; display: none; }
+  .cam-wrap .placeholder {
+    color: var(--text-dim);
+    font-size: 0.9em;
+    text-align: center;
+  }
+  .cam-meta {
+    margin-top: 6px;
+    font-size: 0.72em;
+    color: var(--text-dim);
+    display: flex;
+    justify-content: space-between;
+  }
+  .cam-toggle {
+    background: var(--green);
+    color: #000;
+    border: none;
+    border-radius: 5px;
+    padding: 5px 12px;
+    font-size: 0.8em;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .cam-toggle.off { background: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Clinostat Controller</h1>
+  <div class="status-bar">
+    <span><span class="status-dot" id="dotAC"></span>AC Servo</span>
+    <span><span class="status-dot" id="dotBLDC"></span>BLDC</span>
+    <span><span class="status-dot" id="dotSensor"></span>Sensor</span>
+    <span><span class="status-dot" id="dotLoop"></span>Control Loop</span>
+  </div>
+</header>
+
+<div class="main">
+  <!-- ====== 좌측 패널 ====== -->
+  <div class="panel">
+
+    <!-- 포트 연결 -->
+    <div class="card">
+      <h3>Connection</h3>
+
+      <button class="btn-refresh" onclick="autoDetect()" style="width:100%; margin-bottom:12px; padding:8px;">🔄 자동 감지 (Auto-detect)</button>
+
+      <!-- AC Servo -->
+      <div style="margin-bottom:14px">
+        <div style="font-size:0.85em; font-weight:600; margin-bottom:6px; color:var(--blue);">AC Servo (Outer)</div>
+        <div class="form-row">
+          <label>Port</label>
+          <select id="acPort"></select>
+        </div>
+        <div class="form-row">
+          <label>Baudrate</label>
+          <select id="acBaud">
+            <option value="2400">2400</option>
+            <option value="4800">4800</option>
+            <option value="9600">9600</option>
+            <option value="19200">19200</option>
+            <option value="38400" selected>38400</option>
+            <option value="57600">57600</option>
+            <option value="115200">115200</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button class="btn-connect" id="btnAcConn" onclick="connectAC()">Connect</button>
+          <button class="btn-disconnect" id="btnAcDisc" onclick="disconnectAC()" disabled>Disconnect</button>
+          <button class="btn-test" onclick="commTestAC()">Test</button>
+        </div>
+      </div>
+
+      <!-- BLDC -->
+      <div style="margin-bottom:14px">
+        <div style="font-size:0.85em; font-weight:600; margin-bottom:6px; color:var(--green);">BLDC (Inner)</div>
+        <div class="form-row">
+          <label>Port</label>
+          <select id="bldcPort"></select>
+        </div>
+        <div class="form-row">
+          <label>Baudrate</label>
+          <select id="bldcBaud">
+            <option value="9600">9600</option>
+            <option value="19200">19200</option>
+            <option value="38400">38400</option>
+            <option value="57600">57600</option>
+            <option value="115200">115200</option>
+            <option value="230400" selected>230400</option>
+            <option value="460800">460800</option>
+            <option value="921600">921600</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button class="btn-connect" id="btnBldcConn" onclick="connectBLDC()">Connect</button>
+          <button class="btn-disconnect" id="btnBldcDisc" onclick="disconnectBLDC()" disabled>Disconnect</button>
+          <button class="btn-test" onclick="commTestBLDC()">Test</button>
+        </div>
+      </div>
+
+      <!-- Sensor -->
+      <div>
+        <div style="font-size:0.85em; font-weight:600; margin-bottom:6px; color:var(--accent);">Sensor (IMU)</div>
+        <div class="form-row">
+          <label>Port</label>
+          <select id="sensorPort"></select>
+        </div>
+        <div class="form-row">
+          <label>Baudrate</label>
+          <select id="sensorBaud">
+            <option value="9600">9600</option>
+            <option value="115200" selected>115200</option>
+            <option value="230400">230400</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button class="btn-connect" id="btnSensConn" onclick="connectSensor()">Connect</button>
+          <button class="btn-disconnect" id="btnSensDisc" onclick="disconnectSensor()" disabled>Disconnect</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 논문 전략 선택 -->
+    <div class="card">
+      <h3>Paper Strategy (npj Microgravity)</h3>
+      <div class="form-row">
+        <label>전략</label>
+        <select id="strategySelect">
+          <option value="">— 속도함수 모드 —</option>
+        </select>
+      </div>
+      <div class="func-desc" id="strategyDesc" style="min-height:30px">전략을 선택하지 않으면 아래 속도함수가 사용됩니다.</div>
+      <div class="btn-row">
+        <button class="btn-connect" onclick="applyStrategy()">적용</button>
+        <button class="btn-disconnect" onclick="clearStrategy()">해제</button>
+      </div>
+    </div>
+
+    <!-- 속도 함수 설정 -->
+    <div class="card">
+      <h3>Outer Axis - Speed Function</h3>
+      <div class="form-row">
+        <label>Function</label>
+        <select id="outerFunc">
+          <option value="constant">Constant</option>
+          <option value="sine" selected>Sine</option>
+          <option value="triangle">Triangle</option>
+          <option value="square">Square</option>
+          <option value="sawtooth">Sawtooth</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Base (rpm)</label>
+        <input type="number" id="outerBase" value="5" min="0" max="30" step="0.1">
+      </div>
+      <div class="form-row">
+        <label>Amplitude</label>
+        <input type="number" id="outerAmp" value="0" min="0" max="30" step="0.1">
+      </div>
+      <div class="func-desc">출력축 RPM 기준 (감속비 100:1 자동 적용)</div>
+    </div>
+
+    <div class="card">
+      <h3>Inner Axis - Speed Function</h3>
+      <div class="form-row">
+        <label>Function</label>
+        <select id="innerFunc">
+          <option value="constant">Constant</option>
+          <option value="sine" selected>Sine</option>
+          <option value="triangle">Triangle</option>
+          <option value="square">Square</option>
+          <option value="sawtooth">Sawtooth</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Base (rpm)</label>
+        <input type="number" id="innerBase" value="20" min="0" max="200" step="0.5">
+      </div>
+      <div class="form-row">
+        <label>Amplitude</label>
+        <input type="number" id="innerAmp" value="0" min="0" max="200" step="0.5">
+      </div>
+      <div class="func-desc">출력축 RPM 기준 (감속비 20:1 자동 적용)</div>
+    </div>
+
+    <!-- START / STOP -->
+    <button class="btn-start" id="btnStart" onclick="startLoop()">START</button>
+    <button class="btn-stop" id="btnStop" onclick="stopLoop()" style="display:none;">STOP</button>
+
+  </div>
+
+  <!-- ====== 우측 모니터 ====== -->
+  <div class="monitor">
+
+    <!-- 카메라 (외부 모니터링용) -->
+    <div class="cam-card">
+      <h3>
+        <span>🎥 Camera (Live)</span>
+        <button class="cam-toggle off" id="camToggle" onclick="toggleCamera()">▶ ON</button>
+      </h3>
+      <div class="cam-wrap">
+        <img id="camImg" alt="">
+        <div class="placeholder" id="camPlaceholder">카메라 OFF — "▶ ON" 으로 시작</div>
+      </div>
+      <div class="cam-meta">
+        <span id="camMeta">device: /dev/video0  |  source: /api/camera/stream</span>
+        <span id="camFps">—</span>
+      </div>
+    </div>
+
+    <div class="monitor-top">
+      <div class="metric-card">
+        <div class="label">Elapsed Time</div>
+        <div class="value time-color" id="valTime">0.0</div>
+        <div class="unit">seconds</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Outer (AC Servo)</div>
+        <div class="value outer-color" id="valOuter">0</div>
+        <div class="unit">rpm</div>
+      </div>
+      <div class="metric-card">
+        <div class="label">Inner (BLDC)</div>
+        <div class="value inner-color" id="valInner">0</div>
+        <div class="unit">rpm</div>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <canvas id="speedChart"></canvas>
+    </div>
+
+    <div class="sensor-grid">
+      <div class="sensor-card">
+        <div class="label">Roll</div>
+        <div class="value" id="valRoll">0.00</div>
+      </div>
+      <div class="sensor-card">
+        <div class="label">Pitch</div>
+        <div class="value" id="valPitch">0.00</div>
+      </div>
+      <div class="sensor-card">
+        <div class="label">Yaw</div>
+        <div class="value" id="valYaw">0.00</div>
+      </div>
+      <div class="sensor-card">
+        <div class="label">Accel X (g)</div>
+        <div class="value" id="valAx">0.00</div>
+      </div>
+      <div class="sensor-card">
+        <div class="label">Accel Y (g)</div>
+        <div class="value" id="valAy">0.00</div>
+      </div>
+      <div class="sensor-card">
+        <div class="label">Accel Z (g)</div>
+        <div class="value" id="valAz">0.00</div>
+      </div>
+    </div>
+
+    <!-- ====== 논문 메트릭 (실시간) ====== -->
+    <div class="metrics-grid">
+      <!-- I(5°) 게이지 -->
+      <div class="metric-paper">
+        <h4>I(5°) — 극관 집중도 <span class="target">target ≈ 1.0</span></h4>
+        <div class="body">
+          <div class="I5-gauge">
+            <div class="col">
+              <div class="lbl">cmd (모터 각도)</div>
+              <div class="val" id="I5cmd">—</div>
+              <div class="lbl">samples: <span id="NcmdI">0</span></div>
+            </div>
+            <div class="col">
+              <div class="lbl">meas (IMU)</div>
+              <div class="val" id="I5meas">—</div>
+              <div class="lbl">samples: <span id="NmeasI">0</span></div>
+            </div>
+          </div>
+          <div class="summary-row">
+            <div class="pair"><div class="k">D_std cmd</div><div class="v" id="Dstdcmd">—</div></div>
+            <div class="pair"><div class="k">D_std meas</div><div class="v" id="Dstdmeas">—</div></div>
+            <div class="pair"><div class="k">χ² cmd</div><div class="v" id="chi2cmd">—</div></div>
+            <div class="pair"><div class="k">χ² meas</div><div class="v" id="chi2meas">—</div></div>
+          </div>
+          <div style="margin-top:10px; font-size:0.72em; color: var(--text-dim);">
+            논문 권장값 — Fibonacci: I≈1.17, D_std≈0.087.
+            Adaptive blend: I≈0.99, D_std≈0.385.
+          </div>
+        </div>
+      </div>
+
+      <!-- 9-band D 막대그래프 -->
+      <div class="metric-paper">
+        <h4>D[θ₁,θ₂] — 9개 위도밴드 밀도 <span class="target">target D = 1</span></h4>
+        <div class="body"><canvas id="bandChart"></canvas></div>
+      </div>
+
+      <!-- taSMG 시계열 -->
+      <div class="metric-paper">
+        <h4>taSMG — ‖ḡ(t)‖ <span class="target">target &lt; 10⁻³ G</span></h4>
+        <div class="body"><canvas id="tasmgChart"></canvas></div>
+      </div>
+
+      <!-- 단위구 산점도 (Plotly) -->
+      <div class="metric-paper">
+        <h4>중력벡터 분포 (단위구) <span class="target">
+          <select id="sphereSrc" style="background:transparent; color:var(--orange); border:1px solid #444; padding:1px 4px; font-size:0.95em;">
+            <option value="cmd">cmd</option>
+            <option value="meas">meas</option>
+          </select>
+        </span></h4>
+        <div class="body"><div id="sphereDiv"></div></div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-top:8px;">
+      <button class="btn-connect" onclick="saveRun()">💾 결과 JSON 저장 (runs/)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ====== API 호출 유틸 ======
+const API = '';
+async function api(method, path, body) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(API + path, opts);
+  return r.json();
+}
+
+// ====== 포트 목록 ======
+async function refreshPorts() {
+  const { ports } = await api('GET', '/api/ports');
+  const detected = await api('GET', '/api/ports/detect');
+  const autoMap = { acPort: detected.ac_servo, bldcPort: detected.bldc, sensorPort: detected.sensor };
+  ['acPort', 'bldcPort', 'sensorPort'].forEach(id => {
+    const sel = document.getElementById(id);
+    const prev = sel.value;
+    sel.innerHTML = '';
+    ports.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p;
+      opt.textContent = (p === autoMap[id]) ? `${p} ✓ 자동감지` : p;
+      sel.appendChild(opt);
+    });
+    // 자동 감지된 포트 우선, 없으면 이전값 유지
+    if (autoMap[id] && ports.includes(autoMap[id])) sel.value = autoMap[id];
+    else if (ports.includes(prev)) sel.value = prev;
+  });
+}
+
+async function autoDetect() {
+  const detected = await api('GET', '/api/ports/detect');
+  await refreshPorts();
+  const msg = [
+    `AC Servo: ${detected.ac_servo || '없음'}`,
+    `BLDC: ${detected.bldc || '없음'}`,
+    `Sensor: ${detected.sensor || '없음'}`,
+  ].join('\n');
+  alert('자동 감지 결과:\n\n' + msg);
+}
+
+// ====== 연결 / 해제 ======
+async function connectAC() {
+  const r = await api('POST', '/api/ac/connect', {
+    port: document.getElementById('acPort').value,
+    baudrate: parseInt(document.getElementById('acBaud').value)
+  });
+  if (r.ok) {
+    document.getElementById('dotAC').classList.add('on');
+    document.getElementById('btnAcConn').disabled = true;
+    document.getElementById('btnAcDisc').disabled = false;
+  } else alert('AC 연결 실패: ' + r.error);
+}
+
+async function disconnectAC() {
+  await api('POST', '/api/ac/disconnect');
+  document.getElementById('dotAC').classList.remove('on');
+  document.getElementById('btnAcConn').disabled = false;
+  document.getElementById('btnAcDisc').disabled = true;
+}
+
+async function connectBLDC() {
+  const r = await api('POST', '/api/bldc/connect', {
+    port: document.getElementById('bldcPort').value,
+    baudrate: parseInt(document.getElementById('bldcBaud').value)
+  });
+  if (r.ok) {
+    document.getElementById('dotBLDC').classList.add('on');
+    document.getElementById('btnBldcConn').disabled = true;
+    document.getElementById('btnBldcDisc').disabled = false;
+  } else alert('BLDC 연결 실패: ' + r.error);
+}
+
+async function disconnectBLDC() {
+  await api('POST', '/api/bldc/disconnect');
+  document.getElementById('dotBLDC').classList.remove('on');
+  document.getElementById('btnBldcConn').disabled = false;
+  document.getElementById('btnBldcDisc').disabled = true;
+}
+
+async function connectSensor() {
+  const r = await api('POST', '/api/sensor/connect', {
+    port: document.getElementById('sensorPort').value,
+    baudrate: parseInt(document.getElementById('sensorBaud').value)
+  });
+  if (r.ok) {
+    document.getElementById('dotSensor').classList.add('on');
+    document.getElementById('btnSensConn').disabled = true;
+    document.getElementById('btnSensDisc').disabled = false;
+  } else alert('센서 연결 실패: ' + r.error);
+}
+
+async function disconnectSensor() {
+  await api('POST', '/api/sensor/disconnect');
+  document.getElementById('dotSensor').classList.remove('on');
+  document.getElementById('btnSensConn').disabled = false;
+  document.getElementById('btnSensDisc').disabled = true;
+}
+
+async function commTestAC() {
+  const r = await api('POST', '/api/ac/comm-test');
+  alert(r.ok ? 'AC 응답: ' + r.response + ' (' + r.length + ' bytes)' : 'AC 통신 실패');
+}
+
+async function diagnoseAC() {
+  alert('심층 진단을 실행합니다.\nbaudrate × slave ID 조합을 테스트합니다.\n잠시 기다려주세요...');
+  const r = await api('POST', '/api/ac/diagnose');
+  let msg = `Port: ${r.port}\n`;
+  msg += `Passive data (장치가 보낸 데이터): ${r.passive_data || 'none'}\n\n`;
+
+  if (r.found) {
+    msg += `=== 통신 성공! ===\n`;
+    msg += `Baudrate: ${r.match.baudrate}\n`;
+    msg += `Slave ID: ${r.match.slave_id}\n`;
+    msg += `Response: ${r.match.response}\n`;
+  } else {
+    msg += `${r.tested}개 조합 테스트 완료\n`;
+    msg += r.message + '\n\n';
+    msg += '확인사항:\n';
+    msg += '1. 장치 전원이 켜져 있는지\n';
+    msg += '2. USB 케이블이 데이터 케이블인지 (충전 전용 아닌지)\n';
+    msg += '3. 이 포트가 맞는 장치인지\n';
+  }
+  alert(msg);
+}
+
+async function commTestBLDC() {
+  const r = await api('POST', '/api/bldc/comm-test');
+  alert(r.ok ? 'BLDC 응답: ' + r.response : 'BLDC 통신 실패');
+}
+
+// ====== 제어 루프 ======
+async function startLoop() {
+  const config = {
+    outer: {
+      func_type: document.getElementById('outerFunc').value,
+      base_speed: parseFloat(document.getElementById('outerBase').value),
+      amplitude: parseFloat(document.getElementById('outerAmp').value),
+      period: 10,
+    },
+    inner: {
+      func_type: document.getElementById('innerFunc').value,
+      base_speed: parseFloat(document.getElementById('innerBase').value),
+      amplitude: parseFloat(document.getElementById('innerAmp').value),
+      period: 10,
+    }
+  };
+  const r = await api('POST', '/api/control/start', config);
+  if (r.ok) {
+    document.getElementById('btnStart').style.display = 'none';
+    document.getElementById('btnStop').style.display = 'block';
+    document.getElementById('dotLoop').classList.add('on');
+  }
+}
+
+async function stopLoop() {
+  await api('POST', '/api/control/stop');
+  document.getElementById('btnStart').style.display = 'block';
+  document.getElementById('btnStop').style.display = 'none';
+  document.getElementById('dotLoop').classList.remove('on');
+}
+
+// ====== Chart.js 실시간 차트 ======
+const MAX_POINTS = 200;  // 10초분 (20Hz * 10)
+const chartData = {
+  labels: [],
+  datasets: [
+    {
+      label: 'Outer (AC Servo)',
+      data: [],
+      borderColor: '#4cc9f0',
+      borderWidth: 2,
+      pointRadius: 0,
+      tension: 0.3,
+    },
+    {
+      label: 'Inner (BLDC)',
+      data: [],
+      borderColor: '#0cca4a',
+      borderWidth: 2,
+      pointRadius: 0,
+      tension: 0.3,
+    }
+  ]
+};
+
+const chart = new Chart(document.getElementById('speedChart'), {
+  type: 'line',
+  data: chartData,
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    scales: {
+      x: {
+        display: true,
+        title: { display: true, text: 'Time (s)', color: '#999' },
+        ticks: { color: '#666', maxTicksLimit: 10 },
+        grid: { color: '#2a2a4a' },
+      },
+      y: {
+        display: true,
+        title: { display: true, text: 'RPM (출력축)', color: '#999' },
+        ticks: { color: '#666' },
+        grid: { color: '#2a2a4a' },
+      }
+    },
+    plugins: {
+      legend: { labels: { color: '#ccc' } }
+    }
+  }
+});
+
+// ====== 논문 전략 ======
+let strategyPresets = {};
+async function refreshStrategies() {
+  const r = await api('GET', '/api/strategies');
+  const sel = document.getElementById('strategySelect');
+  // Keep first option (empty) and append
+  sel.innerHTML = '<option value="">— 속도함수 모드 —</option>';
+  strategyPresets = {};
+  r.strategies.forEach(s => {
+    strategyPresets[s.name] = s;
+    const opt = document.createElement('option');
+    opt.value = s.name;
+    const star = s.name === 'fibonacci_lattice_dwell' ? '★ ' : '';
+    opt.textContent = `${star}${s.name}`;
+    sel.appendChild(opt);
+  });
+  if (r.current) sel.value = r.current;
+  updateStrategyDesc();
+}
+// 전략 → 속도함수 자동 매핑 (논문 파라미터 → 출력축 RPM 시각화용)
+const RAD_S_TO_RPM = 60.0 / (2 * Math.PI);  // ≈ 9.5493
+function speedFuncForStrategy(name, params) {
+  const w_min   = params.w_min   ?? 0.1;
+  const w_max   = params.w_max   ?? 0.5;
+  const w2_base = params.w2_base ?? 0.1;
+  const innerMid = (w_min + w_max) / 2 * RAD_S_TO_RPM;
+  const innerAmp = (w_max - w_min) / 2 * RAD_S_TO_RPM;
+  const innerMax = w_max   * RAD_S_TO_RPM;
+  const outerBase = w2_base * RAD_S_TO_RPM;
+  switch (name) {
+    case 'constant':
+      return {
+        inner: { func: 'constant', base: (params.inner_rad_s ?? w_max)   * RAD_S_TO_RPM, amp: 0 },
+        outer: { func: 'constant', base: (params.outer_rad_s ?? w2_base) * RAD_S_TO_RPM, amp: 0 },
+      };
+    case 'reciprocal_sinusoidal':
+      // ω₁ = min(ω_min/|cos θ|, ω_max) — θ-domain envelope, sine 근사
+      return {
+        inner: { func: 'sine', base: innerMid, amp: innerAmp },
+        outer: { func: 'constant', base: outerBase, amp: 0 },
+      };
+    case 'halton':
+      // 대부분의 시간을 ω_max 로 saturate → 평균적으로 ω_max
+      return {
+        inner: { func: 'constant', base: innerMax, amp: 0 },
+        outer: { func: 'constant', base: outerBase, amp: 0 },
+      };
+    case 'adaptive_blend':
+      // T_switch=30s 마다 Halton ↔ Reciprocal 전환 → square wave 근사
+      return {
+        inner: { func: 'square', base: innerMid, amp: innerAmp },
+        outer: { func: 'constant', base: outerBase, amp: 0 },
+      };
+    case 'fibonacci_lattice_dwell':
+      // transit (ω_max) ↔ dwell (정지) 펄스 → square wave
+      return {
+        inner: { func: 'square', base: innerMax / 2, amp: innerMax / 2 },
+        outer: { func: 'constant', base: outerBase, amp: 0 },
+      };
+    case 'motor2_comodulation':
+      // 내측: reciprocal sinusoidal, 외측: ω₂,base·|cos θ| → sine
+      return {
+        inner: { func: 'sine', base: innerMid, amp: innerAmp },
+        outer: { func: 'sine', base: outerBase / 2, amp: outerBase / 2 },
+      };
+    default:
+      return null;
+  }
+}
+
+function applySpeedFuncToUI(sf) {
+  if (!sf) return;
+  document.getElementById('innerFunc').value = sf.inner.func;
+  document.getElementById('innerBase').value = sf.inner.base.toFixed(2);
+  document.getElementById('innerAmp').value  = sf.inner.amp.toFixed(2);
+  document.getElementById('outerFunc').value = sf.outer.func;
+  document.getElementById('outerBase').value = sf.outer.base.toFixed(2);
+  document.getElementById('outerAmp').value  = sf.outer.amp.toFixed(2);
+}
+
+function updateStrategyDesc() {
+  const name = document.getElementById('strategySelect').value;
+  const desc = document.getElementById('strategyDesc');
+  if (!name) {
+    desc.textContent = '전략을 선택하지 않으면 아래 속도함수가 사용됩니다.';
+    return;
+  }
+  const p = strategyPresets[name];
+  desc.textContent = (p ? p.description : '') +
+    '   ※ 전략 적용 시 아래 속도함수는 시각화 목적이며 실제 RPM은 전략이 생성합니다.';
+  // 속도함수 폼을 전략에 맞는 대표값으로 자동 채움
+  if (p) applySpeedFuncToUI(speedFuncForStrategy(name, p.params || {}));
+}
+async function applyStrategy() {
+  const name = document.getElementById('strategySelect').value;
+  if (!name) { alert('전략을 선택하세요. (해제는 "해제" 버튼)'); return; }
+  const r = await api('POST', '/api/strategy', { name, params: {} });
+  if (r.ok) {
+    alert(`전략 적용: ${name}`);
+  } else {
+    alert('전략 적용 실패: ' + r.error);
+  }
+}
+async function clearStrategy() {
+  await api('POST', '/api/strategy', { name: '', params: {} });
+  document.getElementById('strategySelect').value = '';
+  updateStrategyDesc();
+}
+async function saveRun() {
+  const r = await api('POST', '/api/run/save');
+  if (r.ok) alert('저장됨: ' + r.path);
+  else alert('저장 실패');
+}
+
+// ====== 메트릭 차트 (밴드, taSMG) ======
+const bandChartData = {
+  labels: ['0-10', '10-20', '20-30', '30-40', '40-50', '50-60', '60-70', '70-80', '80-90'],
+  datasets: [
+    { label: 'cmd', data: [0,0,0,0,0,0,0,0,0], backgroundColor: 'rgba(76, 201, 240, 0.7)' },
+    { label: 'meas', data: [0,0,0,0,0,0,0,0,0], backgroundColor: 'rgba(248, 150, 30, 0.7)' },
+  ]
+};
+const bandChart = new Chart(document.getElementById('bandChart'), {
+  type: 'bar',
+  data: bandChartData,
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    scales: {
+      x: { ticks: { color: '#888', font: { size: 9 } }, grid: { color: '#2a2a4a' },
+           title: { display: true, text: '|lat| band (°)', color: '#888', font:{size:10}} },
+      y: { ticks: { color: '#888' }, grid: { color: '#2a2a4a' },
+           title: { display: true, text: 'D (1 = ideal)', color: '#888', font:{size:10}},
+           min: 0, suggestedMax: 2.5 }
+    },
+    plugins: {
+      legend: { labels: { color: '#ccc', font: { size: 10 } } },
+      annotation: false,
+    }
+  }
+});
+
+const MAX_TASMG_PTS = 600;
+const tasmgData = {
+  labels: [],
+  datasets: [
+    { label: 'cmd |ḡ|', data: [], borderColor: '#4cc9f0', backgroundColor: 'transparent',
+      borderWidth: 1.5, pointRadius: 0 },
+    { label: 'meas |ḡ|', data: [], borderColor: '#f8961e', backgroundColor: 'transparent',
+      borderWidth: 1.5, pointRadius: 0 },
+    { label: '10⁻³ G', data: [], borderColor: '#888', borderDash: [4,4],
+      borderWidth: 1, pointRadius: 0 },
+  ]
+};
+const tasmgChart = new Chart(document.getElementById('tasmgChart'), {
+  type: 'line',
+  data: tasmgData,
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    scales: {
+      x: { ticks: { color: '#888', maxTicksLimit: 8, font:{size:9} },
+           grid: { color: '#2a2a4a' },
+           title: { display: true, text: 't (s)', color: '#888', font:{size:10}} },
+      y: { type: 'logarithmic',
+           ticks: { color: '#888', font:{size:9} },
+           grid: { color: '#2a2a4a' },
+           title: { display: true, text: '|ḡ| (G)', color: '#888', font:{size:10}},
+           min: 1e-4, max: 2 }
+    },
+    plugins: { legend: { labels: { color: '#ccc', font:{size:10} } } }
+  }
+});
+
+// 단위구 (Plotly) — 초기 빈 산점
+const sphereLayout = {
+  paper_bgcolor: '#16213e', plot_bgcolor: '#16213e',
+  margin: { l: 0, r: 0, t: 0, b: 0 },
+  scene: {
+    bgcolor: '#16213e',
+    xaxis: { range: [-1.1, 1.1], color: '#666', gridcolor: '#2a2a4a' },
+    yaxis: { range: [-1.1, 1.1], color: '#666', gridcolor: '#2a2a4a' },
+    zaxis: { range: [-1.1, 1.1], color: '#666', gridcolor: '#2a2a4a' },
+    aspectmode: 'cube',
+  },
+};
+Plotly.newPlot('sphereDiv', [{
+  type: 'scatter3d', mode: 'markers',
+  x: [], y: [], z: [],
+  marker: { size: 2, color: '#4cc9f0', opacity: 0.55 },
+}], sphereLayout, { displayModeBar: false, responsive: true });
+
+async function refreshSphere() {
+  const src = document.getElementById('sphereSrc').value;
+  try {
+    const r = await api('GET', `/api/sphere?source=${src}&max_points=800`);
+    if (!r.points || r.points.length === 0) return;
+    const x = r.points.map(p => p[0]);
+    const y = r.points.map(p => p[1]);
+    const z = r.points.map(p => p[2]);
+    // 색: z 기준 viridis-ish
+    Plotly.react('sphereDiv', [{
+      type: 'scatter3d', mode: 'markers',
+      x, y, z,
+      marker: { size: 2.5, color: z, colorscale: 'Viridis', opacity: 0.75 },
+    }], sphereLayout, { displayModeBar: false, responsive: true });
+  } catch (e) {}
+}
+setInterval(refreshSphere, 2000);   // 2초마다 단위구 갱신
+
+function colorClassI5(v) {
+  if (v === null || v === undefined) return '';
+  const d = Math.abs(v - 1.0);
+  if (d < 0.2) return 'good';
+  if (d < 1.0) return 'warn';
+  return 'bad';
+}
+
+// ====== 카메라 (USB 웹캠 MJPEG) ======
+let camOn = false;
+let camFrameCount = 0;
+let camFpsTimer = null;
+function toggleCamera() {
+  const img = document.getElementById('camImg');
+  const ph  = document.getElementById('camPlaceholder');
+  const btn = document.getElementById('camToggle');
+  if (!camOn) {
+    // 캐시 무력화용 쿼리 — 같은 클라이언트의 재연결 시 stale 방지
+    img.src = '/api/camera/stream?ts=' + Date.now();
+    img.style.display = 'block';
+    ph.style.display = 'none';
+    btn.classList.remove('off');
+    btn.textContent = '■ OFF';
+    camOn = true;
+    camFrameCount = 0;
+    img.addEventListener('load', _camOnFrame);
+    camFpsTimer = setInterval(_camTickFps, 1000);
+  } else {
+    img.removeEventListener('load', _camOnFrame);
+    img.src = '';
+    img.style.display = 'none';
+    ph.style.display = 'block';
+    btn.classList.add('off');
+    btn.textContent = '▶ ON';
+    camOn = false;
+    if (camFpsTimer) { clearInterval(camFpsTimer); camFpsTimer = null; }
+    document.getElementById('camFps').textContent = '—';
+  }
+}
+function _camOnFrame() { camFrameCount++; }
+function _camTickFps() {
+  const fps = camFrameCount;
+  camFrameCount = 0;
+  document.getElementById('camFps').textContent = `${fps} fps`;
+}
+
+// ====== WebSocket 실시간 업데이트 ======
+let ws;
+let tasmgT0 = null;
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+  ws.onmessage = (event) => {
+    const d = JSON.parse(event.data);
+
+    // 숫자 표시 (출력축 RPM 기준, 실측값 우선)
+    document.getElementById('valTime').textContent = d.elapsed.toFixed(1);
+    const outerShow = (d.outer_actual !== undefined && d.outer_actual !== 0) ? d.outer_actual : d.outer_rpm;
+    const innerShow = (d.inner_actual !== undefined && d.inner_actual !== 0) ? d.inner_actual : d.inner_rpm;
+    document.getElementById('valOuter').textContent = outerShow.toFixed(1);
+    document.getElementById('valInner').textContent = innerShow.toFixed(1);
+
+    // 센서
+    if (d.sensor && Object.keys(d.sensor).length > 0) {
+      document.getElementById('valRoll').textContent = (d.sensor.roll ?? 0).toFixed(2);
+      document.getElementById('valPitch').textContent = (d.sensor.pitch ?? 0).toFixed(2);
+      document.getElementById('valYaw').textContent = (d.sensor.yaw ?? 0).toFixed(2);
+      document.getElementById('valAx').textContent = (d.sensor.ax ?? 0).toFixed(4);
+      document.getElementById('valAy').textContent = (d.sensor.ay ?? 0).toFixed(4);
+      document.getElementById('valAz').textContent = (d.sensor.az ?? 0).toFixed(4);
+    }
+
+    // 차트 업데이트 (루프 실행 중일때만, RPM — 실측값 우선, 없으면 명령)
+    if (d.running) {
+      const outerPlot = (d.outer_actual !== undefined && d.outer_actual !== 0) ? d.outer_actual : d.outer_rpm;
+      const innerPlot = (d.inner_actual !== undefined && d.inner_actual !== 0) ? d.inner_actual : d.inner_rpm;
+      chartData.labels.push(d.elapsed.toFixed(1));
+      chartData.datasets[0].data.push(outerPlot ?? 0);
+      chartData.datasets[1].data.push(innerPlot ?? 0);
+
+      if (chartData.labels.length > MAX_POINTS) {
+        chartData.labels.shift();
+        chartData.datasets[0].data.shift();
+        chartData.datasets[1].data.shift();
+      }
+      chart.update('none');
+    }
+
+    // ===== 논문 메트릭 업데이트 =====
+    const mc = d.metrics_cmd  || {};
+    const mm = d.metrics_meas || {};
+    const setI5 = (id, v) => {
+      const el = document.getElementById(id);
+      el.classList.remove('good','warn','bad');
+      if (v === undefined || v === null) { el.textContent = '—'; return; }
+      el.textContent = v.toFixed(3);
+      el.classList.add(colorClassI5(v));
+    };
+    setI5('I5cmd',  mc.I5);
+    setI5('I5meas', mm.I5);
+    document.getElementById('NcmdI').textContent  = (mc.n ?? 0).toLocaleString();
+    document.getElementById('NmeasI').textContent = (mm.n ?? 0).toLocaleString();
+    document.getElementById('Dstdcmd').textContent  = mc.D_std  !== undefined ? mc.D_std.toFixed(3) : '—';
+    document.getElementById('Dstdmeas').textContent = mm.D_std  !== undefined ? mm.D_std.toFixed(3) : '—';
+    document.getElementById('chi2cmd').textContent  = mc.chi2   !== undefined ? mc.chi2.toFixed(0) : '—';
+    document.getElementById('chi2meas').textContent = mm.chi2   !== undefined ? mm.chi2.toFixed(0) : '—';
+
+    // 9-band 막대
+    if (mc.D && mc.D.length === 9) bandChartData.datasets[0].data = mc.D;
+    if (mm.D && mm.D.length === 9) bandChartData.datasets[1].data = mm.D;
+    bandChart.update('none');
+
+    // taSMG 시계열
+    if (d.running && d.elapsed !== undefined) {
+      if (tasmgT0 === null) tasmgT0 = d.elapsed;
+      const t = d.elapsed - tasmgT0;
+      tasmgData.labels.push(t.toFixed(1));
+      tasmgData.datasets[0].data.push(Math.max(mc.tasmg_G ?? 0, 1e-5));
+      tasmgData.datasets[1].data.push(mm.tasmg_G ? Math.max(mm.tasmg_G, 1e-5) : null);
+      tasmgData.datasets[2].data.push(1e-3);
+      while (tasmgData.labels.length > MAX_TASMG_PTS) {
+        tasmgData.labels.shift();
+        tasmgData.datasets.forEach(ds => ds.data.shift());
+      }
+      tasmgChart.update('none');
+    } else if (!d.running) {
+      tasmgT0 = null;  // reset on stop
+    }
+  };
+
+  ws.onclose = () => {
+    setTimeout(connectWS, 1000);
+  };
+}
+
+// ====== 초기화 ======
+window.addEventListener('load', async () => {
+  await refreshPorts();
+  await refreshStrategies();
+  document.getElementById('strategySelect').addEventListener('change', updateStrategyDesc);
+
+  // 현재 상태 확인
+  const st = await api('GET', '/api/control/status');
+  if (st.ac_connected) {
+    document.getElementById('dotAC').classList.add('on');
+    document.getElementById('btnAcConn').disabled = true;
+    document.getElementById('btnAcDisc').disabled = false;
+  }
+  if (st.bldc_connected) {
+    document.getElementById('dotBLDC').classList.add('on');
+    document.getElementById('btnBldcConn').disabled = true;
+    document.getElementById('btnBldcDisc').disabled = false;
+  }
+  if (st.sensor_connected) {
+    document.getElementById('dotSensor').classList.add('on');
+    document.getElementById('btnSensConn').disabled = true;
+    document.getElementById('btnSensDisc').disabled = false;
+  }
+  if (st.running) {
+    document.getElementById('btnStart').style.display = 'none';
+    document.getElementById('btnStop').style.display = 'block';
+    document.getElementById('dotLoop').classList.add('on');
+  }
+
+  connectWS();
+});
+</script>
+</body>
+</html>
