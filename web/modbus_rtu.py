@@ -22,6 +22,14 @@ def crc16(data: bytes) -> int:
     return crc
 
 
+def to_u16(value: int) -> int:
+    return value & 0xFFFF
+
+
+def to_u32(value: int) -> int:
+    return value & 0xFFFFFFFF
+
+
 class ACServo:
     """Leadshine AC Servo - Modbus RTU (FC 06h / FC 03h)"""
 
@@ -35,18 +43,36 @@ class ACServo:
         return self.port is not None and self.port.is_open
 
     def connect(self, port_name: str, baudrate: int = 38400):
-        # ELP 매뉴얼 default: Pr5.29=5 → 8/None/2, Pr5.30=2 → 9600bps, Pr5.31=1
+        # C# 원본 동일: 8N1, DTR/RTS ON.
+        # 첫 connect 직후 drive가 명령을 무시하는 현상이 있어, 사용자가 수동으로
+        # "disconnect→1~2초 대기→reconnect" 하던 동작을 그대로 흉내낸다.
+        # 짧은 (수백 ms) 대기로는 부족하므로 충분한 시간(~1.5s)을 둔다.
         if self.connected:
             return
-        self.port = serial.Serial(
+        cfg = dict(
             port=port_name,
             baudrate=baudrate,
             parity=serial.PARITY_NONE,
-            stopbits=serial.STOPBITS_TWO,
+            stopbits=serial.STOPBITS_ONE,
             bytesize=8,
             timeout=0.5,
             write_timeout=0.5,
         )
+        # 1차 open + 짧은 유지
+        p = serial.Serial(**cfg)
+        p.dtr = True
+        p.rts = True
+        time.sleep(0.8)
+        p.close()
+        # 사용자가 마우스로 disconnect 후 reconnect 사이에 걸리던 정도
+        time.sleep(1.2)
+        # 2차 open (실제 사용)
+        self.port = serial.Serial(**cfg)
+        self.port.dtr = True
+        self.port.rts = True
+        time.sleep(0.3)
+        self.port.reset_input_buffer()
+        self.port.reset_output_buffer()
 
     def disconnect(self):
         if self.port and self.port.is_open:
@@ -57,7 +83,7 @@ class ACServo:
         """FC 06h: Write Single Register"""
         if not self.connected:
             return
-        frame = struct.pack(">BBH H", self.slave_id, 0x06, address, value)
+        frame = struct.pack(">BBH H", self.slave_id, 0x06, address, to_u16(value))
         crc = crc16(frame)
         frame += struct.pack("<H", crc)
         with self.lock:
@@ -83,7 +109,17 @@ class ACServo:
         return resp if len(resp) > 0 else None
 
     def enable(self):
-        """서보 Enable: PR mode + Virtual IO로 SI5(SRV-ON) 가상 ON"""
+        """서보 Enable: e-stop 해제 + alarm clear + PR mode + SRV-ON.
+        직전 stop()에서 0x6002=0x0040(e-stop) 이 남아있으면 trigger가 무시될 수 있어
+        명시적으로 클리어한 뒤 다시 enable 한다."""
+        # e-stop bit 해제
+        self._write_single_register(0x6002, 0x0000)
+        time.sleep(0.03)
+        # alarm clear (bit7 펄스)
+        self._write_single_register(0x6002, 0x0080)
+        time.sleep(0.15)
+        self._write_single_register(0x6002, 0x0000)
+        time.sleep(0.05)
         # Pr0.01 = 6 (PR mode)
         self._write_single_register(0x0003, 6)
         # Pr0.26 (Virtual IO) bit4 = SI5 가상 ON → SRV-ON
@@ -97,7 +133,7 @@ class ACServo:
 
     def set_velocity(self, speed_rpm: int, accel_ms: int = 100, decel_ms: int = 100):
         """PR0 Velocity 모드로 연속 회전"""
-        speed_rpm = max(0, min(speed_rpm, 3000))
+        speed_rpm = max(-3000, min(speed_rpm, 3000))
         self._write_single_register(0x6200, 3)       # PR0 Mode = Velocity
         self._write_single_register(0x6201, 0)       # Position High (unused)
         self._write_single_register(0x6202, 0)       # Position Low (unused)
@@ -196,7 +232,7 @@ class BLDCMotor:
         )
         # 7개 × 32bit = 28 bytes (Big-Endian)
         for val in [operation_type, position, velocity, accel_ms, decel_ms, torque, trigger]:
-            frame += struct.pack(">I", val)
+            frame += struct.pack(">I", to_u32(val))
 
         crc = crc16(frame)
         frame += struct.pack("<H", crc)
@@ -222,7 +258,7 @@ class BLDCMotor:
 
     def set_velocity(self, speed_rpm: int, accel_ms: int = 100, decel_ms: int = 100):
         """연속 속도 제어 (0x30)"""
-        speed_rpm = max(0, min(speed_rpm, 3000))
+        speed_rpm = max(-3000, min(speed_rpm, 3000))
         self._send_direct_data(
             operation_type=0x00000030,
             position=0,
@@ -276,8 +312,9 @@ class BLDCMotor:
             self.port.flush()
             time.sleep(0.05)
             resp = self.port.read(self.port.in_waiting or 64)
-        # 응답: [ID][03][04][D3][D2][D1][D0][CRC_L][CRC_H]
-        if len(resp) >= 9 and resp[0] == self.slave_id and resp[1] == 0x03 and resp[2] == 4:
-            val = struct.unpack(">i", resp[3:7])[0]
-            return val
+        # set_velocity 의 FC10 응답(8바이트) 등이 섞일 수 있어 패턴 검색.
+        # FC03 응답: [ID][03][04][D3][D2][D1][D0][CRC_L][CRC_H]
+        for i in range(len(resp) - 8):
+            if resp[i] == self.slave_id and resp[i+1] == 0x03 and resp[i+2] == 4:
+                return struct.unpack(">i", resp[i+3:i+7])[0]
         return None

@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1a1a2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Clinostat Mobile</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --card: #0f3460;
+    --accent: #e94560;
+    --green: #0cca4a;
+    --blue: #4cc9f0;
+    --orange: #f8961e;
+    --text: #eee;
+    --text-dim: #999;
+    --radius: 12px;
+    --tap: 44px;          /* iOS HIG 최소 터치 타깃 */
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { overscroll-behavior-y: none; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding-bottom: calc(96px + var(--safe-bottom)); /* floating control area */
+    font-size: 15px;
+  }
+
+  /* ===== 상단 헤더 ===== */
+  header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(22, 33, 62, 0.95);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    padding: 12px 14px;
+    border-bottom: 1px solid #2a2a4a;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  header h1 { font-size: 1.05em; font-weight: 600; }
+  .dots { display: flex; gap: 6px; }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%; background: #444;
+    box-shadow: 0 0 0 1px #2a2a4a;
+  }
+  .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.warn { background: var(--orange); }
+  .dot-row { display: flex; align-items: center; gap: 4px; font-size: 0.7em; color: var(--text-dim); }
+
+  /* ===== 메인 컨테이너 ===== */
+  .wrap { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid #2a2a4a;
+    overflow: hidden;
+  }
+  .card-header {
+    padding: 12px 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    user-select: none;
+    min-height: var(--tap);
+  }
+  .card-header h2 {
+    font-size: 0.78em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    font-weight: 600;
+  }
+  .card-header .chev {
+    color: var(--text-dim);
+    transition: transform 0.2s;
+    font-size: 0.9em;
+  }
+  .card.collapsed .chev { transform: rotate(-90deg); }
+  .card-body { padding: 0 14px 14px; }
+  .card.collapsed .card-body { display: none; }
+
+  /* ===== 핵심 메트릭 (3열) ===== */
+  .metric-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .metric {
+    background: var(--bg);
+    border-radius: 10px;
+    padding: 12px 6px;
+    text-align: center;
+  }
+  .metric .lbl { font-size: 0.65em; color: var(--text-dim); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .metric .val {
+    font-size: 1.6em;
+    font-weight: 700;
+    font-family: 'SF Mono', Consolas, monospace;
+    line-height: 1.1;
+  }
+  .metric .unit { font-size: 0.65em; color: var(--text-dim); margin-top: 2px; }
+  .v-blue  { color: var(--blue); }
+  .v-green { color: var(--green); }
+  .v-orange{ color: var(--orange); }
+  .v-accent{ color: var(--accent); }
+
+  /* ===== 카메라 ===== */
+  .cam-wrap {
+    --cam-aspect-ratio: 4 / 3;
+    --cam-native-width: 640px;
+    --cam-native-height: 480px;
+    position: relative;
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+    margin: 0 auto;
+    background: #000;
+    border-radius: 10px;
+    aspect-ratio: var(--cam-aspect-ratio);
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    transition: aspect-ratio 0.2s ease;
+  }
+  .cam-wrap img { width: 100%; height: 100%; object-fit: contain; display: none; }
+  .cam-wrap .ph {
+    color: var(--text-dim);
+    font-size: 0.85em;
+    text-align: center;
+    padding: 20px;
+  }
+  .cam-meta {
+    margin-top: 6px;
+    font-size: 0.7em;
+    color: var(--text-dim);
+    display: flex; justify-content: space-between;
+  }
+
+  /* ===== 센서 그리드 ===== */
+  .sensor-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .sensor {
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 10px 6px;
+    text-align: center;
+  }
+  .sensor .lbl { font-size: 0.65em; color: var(--text-dim); margin-bottom: 2px; }
+  .sensor .val {
+    font-size: 1em;
+    font-weight: 600;
+    font-family: 'SF Mono', Consolas, monospace;
+    color: var(--accent);
+  }
+
+  /* ===== I(5°) ===== */
+  .i5-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  }
+  .i5-col {
+    background: var(--bg); border-radius: 8px; padding: 10px; text-align: center;
+  }
+  .i5-col .lbl { font-size: 0.7em; color: var(--text-dim); }
+  .i5-col .val {
+    font-size: 1.5em; font-weight: 700; font-family: 'SF Mono', Consolas, monospace; margin: 4px 0;
+  }
+  .i5-col .val.good { color: var(--green); }
+  .i5-col .val.warn { color: var(--orange); }
+  .i5-col .val.bad  { color: var(--accent); }
+  .i5-col .sub  { font-size: 0.65em; color: var(--text-dim); }
+
+  /* ===== 폼 컨트롤 ===== */
+  .form-row {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 10px;
+  }
+  .form-row label {
+    width: 88px; font-size: 0.85em; color: var(--text-dim); flex-shrink: 0;
+  }
+  select, input[type="number"], input[type="text"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid #2a2a4a;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 1em;
+    flex: 1; min-width: 0;
+    min-height: var(--tap);
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  select { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M0 0l5 6 5-6z' fill='%23999'/></svg>"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 28px; }
+
+  /* ===== 버튼 ===== */
+  button {
+    border: none; border-radius: 8px;
+    font-size: 0.92em; font-weight: 600;
+    cursor: pointer; min-height: var(--tap);
+    padding: 0 14px;
+    transition: opacity 0.15s, transform 0.05s;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.35; }
+  .btn-blue   { background: var(--blue);    color: #000; }
+  .btn-green  { background: var(--green);   color: #000; }
+  .btn-orange { background: var(--orange);  color: #000; }
+  .btn-red    { background: var(--accent);  color: #fff; }
+  .btn-gray   { background: #2a2a4a;        color: var(--text); }
+  .btn-block  { width: 100%; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn-row > button { flex: 1; min-width: 0; }
+
+  .section-title {
+    font-size: 0.75em; color: var(--text-dim);
+    margin: 6px 0; text-transform: uppercase; letter-spacing: 1px;
+  }
+  .section-title.blue   { color: var(--blue); }
+  .section-title.green  { color: var(--green); }
+  .section-title.accent { color: var(--accent); }
+
+  .desc {
+    font-size: 0.72em; color: var(--text-dim);
+    padding: 8px; background: var(--bg); border-radius: 6px;
+    margin-top: 4px;
+    line-height: 1.4;
+  }
+
+  /* ===== 차트 ===== */
+  .chart-box { height: 180px; position: relative; }
+
+  /* ===== 플로팅 START/STOP ===== */
+  .fab-bar {
+    position: fixed;
+    left: 12px; right: 12px;
+    bottom: calc(12px + var(--safe-bottom));
+    z-index: 100;
+    display: flex; gap: 8px;
+  }
+  .fab {
+    flex: 1;
+    height: 60px;
+    border-radius: 14px;
+    font-size: 1.15em;
+    font-weight: 700;
+    letter-spacing: 2px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+  }
+  .fab.start { background: var(--green); color: #000; }
+  .fab.stop  { background: var(--accent); color: #fff; }
+  .fab.save  { flex: 0 0 60px; background: var(--surface); color: var(--text); font-size: 1.4em; letter-spacing: 0; }
+
+  /* ===== 토스트 ===== */
+  .toast {
+    position: fixed;
+    left: 50%; bottom: calc(90px + var(--safe-bottom));
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(15, 52, 96, 0.95);
+    color: var(--text);
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 0.85em;
+    border: 1px solid #2a2a4a;
+    opacity: 0;
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+    z-index: 200;
+    max-width: 90%;
+    text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* PWA-ish 가로화면 */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .metric .val { font-size: 1.3em; }
+    .cam-wrap { max-height: 52vh; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Clinostat</h1>
+  <div class="dots">
+    <div class="dot-row"><span class="dot" id="dotAC"></span>AC</div>
+    <div class="dot-row"><span class="dot" id="dotBLDC"></span>BLDC</div>
+    <div class="dot-row"><span class="dot" id="dotSensor"></span>IMU</div>
+    <div class="dot-row"><span class="dot" id="dotLoop"></span>RUN</div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- ===== 핵심 메트릭 ===== -->
+  <div class="metric-row">
+    <div class="metric">
+      <div class="lbl">Time</div>
+      <div class="val v-orange" id="valTime">0.0</div>
+      <div class="unit">sec</div>
+    </div>
+    <div class="metric">
+      <div class="lbl">Outer</div>
+      <div class="val v-blue" id="valOuter">0</div>
+      <div class="unit">rpm</div>
+    </div>
+    <div class="metric">
+      <div class="lbl">Inner</div>
+      <div class="val v-green" id="valInner">0</div>
+      <div class="unit">rpm</div>
+    </div>
+  </div>
+
+  <!-- ===== 카메라 ===== -->
+  <div class="card" id="cardCam">
+    <div class="card-header" onclick="toggleCard('cardCam')">
+      <h2>🎥 Camera</h2>
+      <span class="chev">▾</span>
+    </div>
+    <div class="card-body">
+      <div class="cam-wrap">
+        <img id="camImg" alt="">
+        <div class="ph" id="camPh">"카메라 ON" 으로 시작</div>
+      </div>
+      <div class="cam-meta">
+        <span id="camMeta">/api/camera/stream</span>
+        <span id="camFps">—</span>
+      </div>
+      <div style="margin-top:8px;">
+        <button id="camBtn" class="btn-green btn-block" onclick="toggleCamera()">▶ 카메라 ON</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 센서 ===== -->
+  <div class="card" id="cardSensor">
+    <div class="card-header" onclick="toggleCard('cardSensor')">
+      <h2>📐 Sensor (IMU)</h2>
+      <span class="chev">▾</span>
+    </div>
+    <div class="card-body">
+      <div class="sensor-grid">
+        <div class="sensor"><div class="lbl">Roll</div><div class="val" id="valRoll">0.00</div></div>
+        <div class="sensor"><div class="lbl">Pitch</div><div class="val" id="valPitch">0.00</div></div>
+        <div class="sensor"><div class="lbl">Yaw</div><div class="val" id="valYaw">0.00</div></div>
+        <div class="sensor"><div class="lbl">Ax (g)</div><div class="val" id="valAx">0.00</div></div>
+        <div class="sensor"><div class="lbl">Ay (g)</div><div class="val" id="valAy">0.00</div></div>
+        <div class="sensor"><div class="lbl">Az (g)</div><div class="val" id="valAz">0.00</div></div>
+        <div class="sensor"><div class="lbl">Wx (deg/s)</div><div class="val" id="valWx">0.00</div></div>
+        <div class="sensor"><div class="lbl">Wy (deg/s)</div><div class="val" id="valWy">0.00</div></div>
+        <div class="sensor"><div class="lbl">Wz (deg/s)</div><div class="val" id="valWz">0.00</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== I(5°) 메트릭 ===== -->
+  <div class="card" id="cardI5">
+    <div class="card-header" onclick="toggleCard('cardI5')">
+      <h2>📊 I(5°) — 극관 집중도</h2>
+      <span class="chev">▾</span>
+    </div>
+    <div class="card-body">
+      <div class="i5-row">
+        <div class="i5-col">
+          <div class="lbl">cmd</div>
+          <div class="val" id="I5cmd">—</div>
+          <div class="sub">n: <span id="NcmdI">0</span></div>
+        </div>
+        <div class="i5-col">
+          <div class="lbl">meas</div>
+          <div class="val" id="I5meas">—</div>
+          <div class="sub">n: <span id="NmeasI">0</span></div>
+        </div>
+      </div>
+      <div class="desc">target ≈ 1.0 — Fibonacci: I≈1.17, Adaptive blend: I≈0.99</div>
+    </div>
+  </div>
+
+  <!-- ===== 속도 추이 차트 ===== -->
+  <div class="card collapsed" id="cardChart">
+    <div class="card-header" onclick="toggleCard('cardChart')">
+      <h2>📈 Speed Trend</h2>
+      <span class="chev">▾</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-box"><canvas id="speedChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- ===== Operation Condition ===== -->
+  <div class="card collapsed" id="cardStrategy">
+    <div class="card-header" onclick="toggleCard('cardStrategy')">
+      <h2>📑 Operation Condition</h2>
+      <span class="chev">▾</span>
+    </div>
+    <div class="card-body" id="operationConditionRoot"></div>
+  </div>
+
+  <!-- ===== Manual Operation ===== -->
+  <div class="card collapsed" id="cardSpeed">
+    <div class="card-header" onclick="toggleCard('cardSpeed')">
+      <h2>⚙️ Manual Operation</h2>
+      <span class="chev">▾</span>
+    </div>
+    <div class="card-body">
+      <div id="manualControlRoot"></div>
+      <div class="desc">
+        Outer axis 와 Inner axis 는 독립적으로 run/stop 합니다. 수동 운전 시 선택된 operation condition 은 비활성화됩니다.
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 연결 ===== -->
+  <div class="card collapsed" id="cardConn">
+    <div class="card-header" onclick="toggleCard('cardConn')">
+      <h2>🔌 Connection</h2>
+      <span class="chev">▾</span>
+    </div>
+    <div class="card-body">
+      <button class="btn-gray btn-block" onclick="autoDetect()" style="margin-bottom:14px;">🔄 자동 감지</button>
+
+      <!-- AC Servo -->
+      <div class="section-title blue">AC Servo (Outer)</div>
+      <div class="form-row">
+        <label>Port</label>
+        <select id="acPort"></select>
+      </div>
+      <div class="form-row">
+        <label>Baud</label>
+        <select id="acBaud">
+          <option value="2400">2400</option>
+          <option value="9600">9600</option>
+          <option value="19200">19200</option>
+          <option value="38400" selected>38400</option>
+          <option value="57600">57600</option>
+          <option value="115200">115200</option>
+        </select>
+      </div>
+      <div class="btn-row">
+        <button class="btn-blue"   id="btnAcConn"  onclick="connectAC()">Connect</button>
+        <button class="btn-gray"   id="btnAcDisc"  onclick="disconnectAC()" disabled>Disc</button>
+        <button class="btn-orange" onclick="commTestAC()">Test</button>
+      </div>
+
+      <!-- BLDC -->
+      <div class="section-title green" style="margin-top:16px;">BLDC (Inner)</div>
+      <div class="form-row">
+        <label>Port</label>
+        <select id="bldcPort"></select>
+      </div>
+      <div class="form-row">
+        <label>Baud</label>
+        <select id="bldcBaud">
+          <option value="9600">9600</option>
+          <option value="19200">19200</option>
+          <option value="38400">38400</option>
+          <option value="57600">57600</option>
+          <option value="115200">115200</option>
+          <option value="230400" selected>230400</option>
+          <option value="460800">460800</option>
+          <option value="921600">921600</option>
+        </select>
+      </div>
+      <div class="btn-row">
+        <button class="btn-blue"   id="btnBldcConn" onclick="connectBLDC()">Connect</button>
+        <button class="btn-gray"   id="btnBldcDisc" onclick="disconnectBLDC()" disabled>Disc</button>
+        <button class="btn-orange" onclick="commTestBLDC()">Test</button>
+      </div>
+
+      <!-- Sensor -->
+      <div class="section-title accent" style="margin-top:16px;">Sensor (IMU)</div>
+      <div class="form-row">
+        <label>Port</label>
+        <select id="sensorPort"></select>
+      </div>
+      <div class="form-row">
+        <label>Baud</label>
+        <select id="sensorBaud">
+          <option value="9600">9600</option>
+          <option value="115200" selected>115200</option>
+          <option value="230400">230400</option>
+        </select>
+      </div>
+      <div class="btn-row">
+        <button class="btn-blue" id="btnSensConn" onclick="connectSensor()">Connect</button>
+        <button class="btn-gray" id="btnSensDisc" onclick="disconnectSensor()" disabled>Disc</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ===== 플로팅 STOP ALL/SAVE ===== -->
+<div class="fab-bar">
+  <button class="fab stop" id="fabStopAll" onclick="stopAllMotion()">STOP ALL</button>
+  <button class="fab save"  id="fabSave"  onclick="saveRun()" title="결과 저장">💾</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ========== 공통 유틸 ==========
+const API = '';
+async function api(method, path, body) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(API + path, opts);
+  return r.json();
+}
+
+function toast(msg, ms=2200) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function toggleCard(id) {
+  document.getElementById(id).classList.toggle('collapsed');
+}
+
+// ========== 포트 ==========
+async function refreshPorts() {
+  const { ports } = await api('GET', '/api/ports');
+  const detected = await api('GET', '/api/ports/detect');
+  const map = { acPort: detected.ac_servo, bldcPort: detected.bldc, sensorPort: detected.sensor };
+  ['acPort', 'bldcPort', 'sensorPort'].forEach(id => {
+    const sel = document.getElementById(id);
+    const prev = sel.value;
+    sel.innerHTML = '';
+    ports.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p;
+      opt.textContent = (p === map[id]) ? `${p} ✓` : p;
+      sel.appendChild(opt);
+    });
+    if (map[id] && ports.includes(map[id])) sel.value = map[id];
+    else if (ports.includes(prev)) sel.value = prev;
+  });
+}
+
+async function autoDetect() {
+  const detected = await api('GET', '/api/ports/detect');
+  await refreshPorts();
+  toast(`AC:${detected.ac_servo||'-'} BLDC:${detected.bldc||'-'} IMU:${detected.sensor||'-'}`, 3500);
+}
+
+// ========== 연결 ==========
+async function connectAC() {
+  const r = await api('POST', '/api/ac/connect', {
+    port: document.getElementById('acPort').value,
+    baudrate: parseInt(document.getElementById('acBaud').value)
+  });
+  if (r.ok) {
+    document.getElementById('dotAC').classList.add('on');
+    document.getElementById('btnAcConn').disabled = true;
+    document.getElementById('btnAcDisc').disabled = false;
+    toast('AC Servo 연결 완료');
+  } else toast('AC 연결 실패: ' + r.error);
+}
+async function disconnectAC() {
+  await api('POST', '/api/ac/disconnect');
+  document.getElementById('dotAC').classList.remove('on');
+  document.getElementById('btnAcConn').disabled = false;
+  document.getElementById('btnAcDisc').disabled = true;
+}
+async function connectBLDC() {
+  const r = await api('POST', '/api/bldc/connect', {
+    port: document.getElementById('bldcPort').value,
+    baudrate: parseInt(document.getElementById('bldcBaud').value)
+  });
+  if (r.ok) {
+    document.getElementById('dotBLDC').classList.add('on');
+    document.getElementById('btnBldcConn').disabled = true;
+    document.getElementById('btnBldcDisc').disabled = false;
+    toast('BLDC 연결 완료');
+  } else toast('BLDC 연결 실패: ' + r.error);
+}
+async function disconnectBLDC() {
+  await api('POST', '/api/bldc/disconnect');
+  document.getElementById('dotBLDC').classList.remove('on');
+  document.getElementById('btnBldcConn').disabled = false;
+  document.getElementById('btnBldcDisc').disabled = true;
+}
+async function connectSensor() {
+  const r = await api('POST', '/api/sensor/connect', {
+    port: document.getElementById('sensorPort').value,
+    baudrate: parseInt(document.getElementById('sensorBaud').value)
+  });
+  if (r.ok) {
+    document.getElementById('dotSensor').classList.add('on');
+    document.getElementById('btnSensConn').disabled = true;
+    document.getElementById('btnSensDisc').disabled = false;
+    toast('센서 연결 완료');
+  } else toast('센서 연결 실패: ' + r.error);
+}
+async function disconnectSensor() {
+  await api('POST', '/api/sensor/disconnect');
+  document.getElementById('dotSensor').classList.remove('on');
+  document.getElementById('btnSensConn').disabled = false;
+  document.getElementById('btnSensDisc').disabled = true;
+}
+async function commTestAC() {
+  const r = await api('POST', '/api/ac/comm-test');
+  toast(r.ok ? `AC: ${r.response} (${r.length}B)` : 'AC 통신 실패');
+}
+async function commTestBLDC() {
+  const r = await api('POST', '/api/bldc/comm-test');
+  toast(r.ok ? `BLDC: ${r.response}` : 'BLDC 통신 실패');
+}
+
+// ========== 상태 기반 제어 ==========
+const DEFAULT_CONTROL_CONFIG = {
+  outer: { enabled: false, func_type: 'constant', base_speed: 5, amplitude: 0, period: 10 },
+  inner: { enabled: false, func_type: 'constant', base_speed: 20, amplitude: 0, period: 10 },
+};
+const AXIS_META = {
+  outer: { title: 'Outer Axis (AC Servo)', color: 'var(--blue)', maxRpm: 60, step: 0.1, ampStep: 0.1 },
+  inner: { title: 'Inner Axis (BLDC)', color: 'var(--green)', maxRpm: 200, step: 0.5, ampStep: 0.5 },
+};
+const PARAM_LABELS = {
+  inner_rad_s: 'inner_rad_s',
+  outer_rad_s: 'outer_rad_s',
+  w_min: 'w_min',
+  w_max: 'w_max',
+  w2_base: 'w2_base',
+  w2_min: 'w2_min',
+  t_switch_s: 't_switch_s',
+  alpha: 'alpha',
+  N_points: 'N_points',
+  T_dwell_s: 'T_dwell_s',
+};
+const appState = {
+  running: false,
+  selectedStrategy: '',
+  activeStrategy: '',
+  activeStrategyParams: {},
+  strategyParams: {},
+  strategies: [],
+  strategyMap: {},
+  controlConfig: cloneData(DEFAULT_CONTROL_CONFIG),
+};
+
+function cloneData(data) {
+  return JSON.parse(JSON.stringify(data));
+}
+
+function setAppState(patch) {
+  Object.assign(appState, patch);
+  renderReactiveSections();
+}
+
+function currentStrategyMeta() {
+  return appState.strategyMap[appState.selectedStrategy] || null;
+}
+
+function strategyMetaByName(name) {
+  return appState.strategyMap[name] || null;
+}
+
+function formatParamLabel(key) {
+  return PARAM_LABELS[key] || key;
+}
+
+function formatParamValue(value) {
+  const num = Number(value);
+  return Number.isFinite(num) ? String(num) : String(value);
+}
+
+function formatMathNumber(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return String(value ?? '?');
+  return num.toFixed(3).replace(/\.?0+$/, '');
+}
+
+function buildRenderedFormulaLines(strategy, params, evaluate = false) {
+  if (!strategy) return [];
+  if (!evaluate) return strategy.formula || [];
+
+  const p = params || {};
+  const val = (key, fallback = '?') => key in p ? formatMathNumber(p[key]) : fallback;
+  switch (strategy.name) {
+    case 'constant':
+      return [
+        `ω₂ = ${val('outer_rad_s')} rad/s`,
+        `ω₁ = ${val('inner_rad_s')} rad/s`,
+      ];
+    case 'reciprocal_sinusoidal':
+      return [
+        `ω₂ = ${val('w2_base')} rad/s`,
+        `ω₁(θ) = min(${val('w_min')} / |cos θ|, ${val('w_max')}) rad/s`,
+      ];
+    case 'halton':
+      return [
+        `ω₂ = ${val('w2_base')} rad/s`,
+        `ω₁(θ) = sgn(Δθ) · clip(|Δθ| / 0.02, ${val('w_min')}, ${val('w_max')}) rad/s`,
+      ];
+    case 'adaptive_blend':
+      return [
+        `ω₂ = ${val('w2_base')} rad/s`,
+        `ω₁(θ,t) = { Halton, frac(t / ${val('t_switch_s')}) < ${val('alpha')} ; min(${val('w_min')} / |cos θ|, ${val('w_max')}), otherwise }`,
+      ];
+    case 'fibonacci_lattice_dwell':
+      return [
+        `ω₂ = ${val('w2_base')} rad/s`,
+        `ω₁(θ) = sgn(Δθ) · clip(|Δθ| / 0.02, ${val('w_min')}, ${val('w_max')}) rad/s`,
+        `dwell: N = ${val('N_points')} points, T_dwell = ${val('T_dwell_s')} s`,
+      ];
+    case 'motor2_comodulation':
+      return [
+        `ω₂(θ) = max(${val('w2_base')} · |cos θ|, ${val('w2_min')}) rad/s`,
+        `ω₁(θ) = min(${val('w_min')} / |cos θ|, ${val('w_max')}) rad/s`,
+      ];
+    default:
+      return strategy.formula || [];
+  }
+}
+
+function renderStrategyFormulaBlock(title, strategy, params, accent = 'var(--blue)', evaluate = false) {
+  if (!strategy) return '';
+  const paramEntries = Object.entries(params || {});
+  const paramText = paramEntries.length > 0
+    ? paramEntries.map(([key, value]) => `${formatParamLabel(key)}=${formatParamValue(value)}`).join(', ')
+    : 'preset';
+  const lines = buildRenderedFormulaLines(strategy, params, evaluate);
+  return `
+    <div class="desc" style="margin-top:8px; border-left:3px solid ${accent}">
+      <div style="font-weight:600; margin-bottom:4px;">${title}</div>
+      ${lines.map((line) => `<div>${line}</div>`).join('')}
+      <div style="margin-top:6px; color:var(--text-dim)">params: ${paramText}</div>
+    </div>
+  `;
+}
+
+function formatAxisExpression(axisKey, cfg) {
+  const omega = axisKey === 'outer' ? 'ω₂' : 'ω₁';
+  const base = Number(cfg.base_speed || 0);
+  const amp = Number(cfg.amplitude || 0);
+  const period = Math.max(Number(cfg.period || 0), 0.1);
+  switch (cfg.func_type) {
+    case 'sine':
+      return `${omega}(t) = ${base.toFixed(2)} + ${amp.toFixed(2)}·sin(2πt/${period.toFixed(2)}) rpm`;
+    case 'triangle':
+      return `${omega}(t) = ${base.toFixed(2)} + ${amp.toFixed(2)}·triangle(t/${period.toFixed(2)}) rpm`;
+    case 'square':
+      return `${omega}(t) = ${base.toFixed(2)} + ${amp.toFixed(2)}·square(t/${period.toFixed(2)}) rpm`;
+    case 'sawtooth':
+      return `${omega}(t) = ${base.toFixed(2)} + ${amp.toFixed(2)}·sawtooth(t/${period.toFixed(2)}) rpm`;
+    default:
+      return `${omega}(t) = ${base.toFixed(2)} rpm`;
+  }
+}
+
+function renderOperationCondition() {
+  const strategy = currentStrategyMeta();
+  const activeMeta = strategyMetaByName(appState.activeStrategy);
+  const options = [
+    '<option value="">— Select Condition —</option>',
+    ...appState.strategies.map((s) => {
+      const star = s.name === 'fibonacci_lattice_dwell' ? '★ ' : '';
+      const selected = s.name === appState.selectedStrategy ? 'selected' : '';
+      return `<option value="${s.name}" ${selected}>${star}${s.name}</option>`;
+    }),
+  ].join('');
+
+  const desc = strategy
+    ? strategy.description
+    : '조건을 선택하면 해당 전략식과 편집 가능한 변수가 아래에 표시됩니다.';
+  const selected = appState.selectedStrategy
+    ? `<div class="desc" style="margin-top:8px; border-left:3px solid var(--blue)">Selected: ${appState.selectedStrategy}</div>`
+    : '';
+  const active = appState.activeStrategy
+    ? `<div class="desc" style="margin-top:8px; border-left:3px solid var(--green)">Active: ${appState.activeStrategy}</div>`
+    : '';
+  const appliedFormula = activeMeta
+    ? renderStrategyFormulaBlock(`Applied Formula: ${appState.activeStrategy}`, activeMeta, appState.activeStrategyParams, 'var(--green)', true)
+    : '';
+  const formula = strategy
+    ? renderStrategyFormulaBlock('Editable Formula', strategy, appState.strategyParams, 'var(--blue)', true)
+    : '';
+  const params = strategy
+    ? Object.entries(appState.strategyParams).map(([key, value]) => `
+        <div class="form-row">
+          <label>${formatParamLabel(key)}</label>
+          <input
+            type="number"
+            value="${value}"
+            step="any"
+            inputmode="decimal"
+            onchange="updateStrategyParam('${key}', this.value)"
+          >
+        </div>
+      `).join('')
+    : '<div class="desc" style="margin-top:8px">수동 운전 중에는 condition이 비활성화되며, 값은 유지됩니다.</div>';
+
+  return `
+    <div class="form-row">
+      <label>Condition</label>
+      <select onchange="selectOperationCondition(this.value)">${options}</select>
+    </div>
+    <div class="desc" style="min-height:48px">${desc}</div>
+    ${selected}
+    ${formula}
+    ${active}
+    ${appliedFormula}
+    <div style="margin-top:8px">${params}</div>
+    <div class="btn-row" style="margin-top:10px;">
+      <button class="btn-blue" onclick="applyOperationCondition(false)">Apply</button>
+      <button class="btn-green" onclick="applyOperationCondition(true)">Run</button>
+      <button class="btn-gray" onclick="clearOperationCondition()">Clear</button>
+    </div>
+  `;
+}
+
+function renderManualAxis(axisKey) {
+  const cfg = appState.controlConfig[axisKey];
+  const meta = AXIS_META[axisKey];
+  const funcOptions = ['constant', 'sine', 'triangle', 'square', 'sawtooth']
+    .map((name) => `<option value="${name}" ${cfg.func_type === name ? 'selected' : ''}>${name}</option>`)
+    .join('');
+  const status = cfg.enabled ? 'running' : 'stopped';
+  return `
+    <div style="border:1px solid #2a2a4a; border-radius:10px; padding:12px; margin-bottom:12px; background:var(--bg);">
+      <div class="section-title ${axisKey === 'outer' ? 'blue' : 'green'}" style="margin-top:0">${meta.title}</div>
+      <div class="desc" style="margin-bottom:10px">Status: ${status}</div>
+      <div class="form-row">
+        <label>Function</label>
+        <select onchange="updateManualAxisField('${axisKey}', 'func_type', this.value)">${funcOptions}</select>
+      </div>
+      <div class="form-row">
+        <label>Base (rpm)</label>
+        <input type="number" value="${cfg.base_speed}" min="-${meta.maxRpm}" max="${meta.maxRpm}" step="${meta.step}" inputmode="decimal" onchange="updateManualAxisField('${axisKey}', 'base_speed', this.value)">
+      </div>
+      <div class="form-row">
+        <label>Amplitude</label>
+        <input type="number" value="${cfg.amplitude}" min="0" max="${meta.maxRpm}" step="${meta.ampStep}" inputmode="decimal" onchange="updateManualAxisField('${axisKey}', 'amplitude', this.value)">
+      </div>
+      <div class="form-row">
+        <label>Period (s)</label>
+        <input type="number" value="${cfg.period}" min="0.1" max="600" step="0.1" inputmode="decimal" onchange="updateManualAxisField('${axisKey}', 'period', this.value)">
+      </div>
+      <div class="desc">${formatAxisExpression(axisKey, cfg)}</div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn-green" onclick="runManualAxis('${axisKey}')">Run ${axisKey}</button>
+        <button class="btn-red" onclick="stopManualAxis('${axisKey}')">Stop ${axisKey}</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderManualControl() {
+  return renderManualAxis('outer') + renderManualAxis('inner');
+}
+
+function renderReactiveSections() {
+  document.getElementById('operationConditionRoot').innerHTML = renderOperationCondition();
+  document.getElementById('manualControlRoot').innerHTML = renderManualControl();
+  document.getElementById('dotLoop').classList.toggle('on', appState.running);
+}
+
+function normaliseControlConfig(config) {
+  const merged = cloneData(DEFAULT_CONTROL_CONFIG);
+  if (config?.outer) Object.assign(merged.outer, config.outer);
+  if (config?.inner) Object.assign(merged.inner, config.inner);
+  merged.outer.enabled = Boolean(merged.outer.enabled);
+  merged.inner.enabled = Boolean(merged.inner.enabled);
+  return merged;
+}
+
+function selectOperationCondition(name) {
+  const strategy = appState.strategyMap[name];
+  setAppState({
+    selectedStrategy: name,
+    strategyParams: cloneData(strategy?.params || {}),
+  });
+}
+
+function updateStrategyParam(key, value) {
+  const next = cloneData(appState.strategyParams);
+  next[key] = Number(value);
+  setAppState({ strategyParams: next });
+}
+
+function updateManualAxisField(axisKey, field, value) {
+  const next = cloneData(appState.controlConfig);
+  next[axisKey][field] = field === 'func_type' ? value : Number(value);
+  setAppState({ controlConfig: next });
+}
+
+async function applyOperationCondition(runAfter = false) {
+  if (!appState.selectedStrategy) {
+    toast('조건을 선택하세요');
+    return;
+  }
+  const r = await api('POST', '/api/strategy', {
+    name: appState.selectedStrategy,
+    params: appState.strategyParams,
+  });
+  if (!r.ok) {
+    toast('조건 적용 실패: ' + r.error, 3200);
+    return;
+  }
+  if (runAfter && !appState.running) {
+    const startResp = await api('POST', '/api/control/start', appState.controlConfig);
+    if (!startResp.ok) {
+      toast('조건 실행 실패', 3200);
+      return;
+    }
+  }
+  setAppState({
+    activeStrategy: appState.selectedStrategy,
+    activeStrategyParams: cloneData(appState.strategyParams),
+    running: runAfter ? true : appState.running,
+  });
+  toast(runAfter ? `조건 실행: ${appState.selectedStrategy}` : `조건 적용: ${appState.selectedStrategy}`);
+}
+
+async function clearOperationCondition() {
+  await api('POST', '/api/strategy', { name: '', params: {} });
+  const hasEnabledAxis = appState.controlConfig.outer.enabled || appState.controlConfig.inner.enabled;
+  if (!hasEnabledAxis && appState.running) {
+    await api('POST', '/api/control/stop');
+  }
+  setAppState({
+    selectedStrategy: '',
+    activeStrategy: '',
+    activeStrategyParams: {},
+    strategyParams: {},
+    running: hasEnabledAxis ? appState.running : false,
+  });
+  toast('조건 해제');
+}
+
+async function syncManualOperation(nextConfig) {
+  if (appState.activeStrategy) {
+    await api('POST', '/api/strategy', { name: '', params: {} });
+  }
+  const hasEnabledAxis = nextConfig.outer.enabled || nextConfig.inner.enabled;
+  if (hasEnabledAxis) {
+    const path = appState.running ? '/api/control/config' : '/api/control/start';
+    const r = await api('POST', path, nextConfig);
+    if (!r.ok) {
+      toast('수동 운전 적용 실패', 3200);
+      return;
+    }
+  } else if (appState.running) {
+    await api('POST', '/api/control/stop');
+  }
+  setAppState({
+    controlConfig: nextConfig,
+    running: hasEnabledAxis,
+    activeStrategy: '',
+    activeStrategyParams: {},
+  });
+  toast(hasEnabledAxis ? '수동 운전 적용' : '수동 운전 정지');
+}
+
+async function runManualAxis(axisKey) {
+  const next = cloneData(appState.controlConfig);
+  next[axisKey].enabled = true;
+  await syncManualOperation(next);
+}
+
+async function stopManualAxis(axisKey) {
+  const next = cloneData(appState.controlConfig);
+  next[axisKey].enabled = false;
+  await syncManualOperation(next);
+}
+
+async function stopAllMotion() {
+  await api('POST', '/api/control/stop');
+  const next = cloneData(appState.controlConfig);
+  next.outer.enabled = false;
+  next.inner.enabled = false;
+  setAppState({
+    running: false,
+    controlConfig: next,
+  });
+  toast('전체 정지');
+}
+
+async function refreshStrategies() {
+  const r = await api('GET', '/api/strategies');
+  const strategyMap = {};
+  r.strategies.forEach((strategy) => {
+    strategyMap[strategy.name] = strategy;
+  });
+  setAppState({
+    strategies: r.strategies,
+    strategyMap,
+    selectedStrategy: appState.selectedStrategy || r.current || '',
+  });
+  if (!appState.strategyParams || Object.keys(appState.strategyParams).length === 0) {
+    const current = strategyMap[appState.selectedStrategy || r.current || ''];
+    setAppState({ strategyParams: cloneData(current?.params || {}) });
+  }
+}
+
+async function saveRun() {
+  const r = await api('POST', '/api/run/save');
+  toast(r.ok ? '저장됨: ' + r.path.split('/').pop() : '저장 실패');
+}
+
+// ========== 차트 ==========
+const MAX_POINTS = 200;
+const chartData = {
+  labels: [],
+  datasets: [
+    { label: 'Outer', data: [], borderColor: '#4cc9f0', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+    { label: 'Inner', data: [], borderColor: '#0cca4a', borderWidth: 2, pointRadius: 0, tension: 0.3 },
+  ]
+};
+const chart = new Chart(document.getElementById('speedChart'), {
+  type: 'line',
+  data: chartData,
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    scales: {
+      x: { ticks: { color: '#666', maxTicksLimit: 6, font:{size:9} }, grid: { color: '#2a2a4a' } },
+      y: { ticks: { color: '#666', font:{size:9} }, grid: { color: '#2a2a4a' } }
+    },
+    plugins: { legend: { labels: { color: '#ccc', font:{size:11} } } }
+  }
+});
+
+// ========== I(5°) 색상 ==========
+function colorClassI5(v) {
+  if (v === null || v === undefined) return '';
+  const d = Math.abs(v - 1.0);
+  if (d < 0.2) return 'good';
+  if (d < 1.0) return 'warn';
+  return 'bad';
+}
+
+// ========== 카메라 ==========
+let camOn = false;
+let camFrameCount = 0;
+let camFpsTimer = null;
+let camAspectKey = '';
+let camNativeWidth = 640;
+let camNativeHeight = 480;
+let camResizeToken = 0;
+
+function resizeCameraFrame() {
+  const wrap = document.getElementById('cardCam').querySelector('.cam-wrap');
+  const host = wrap.parentElement;
+  if (!host || !camNativeWidth || !camNativeHeight) return;
+  const availableWidth = host.clientWidth;
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight || camNativeHeight;
+  const availableHeight = viewportHeight * 0.70;
+  const scale = Math.min(
+    availableWidth / camNativeWidth,
+    availableHeight / camNativeHeight
+  );
+  if (!Number.isFinite(scale) || scale <= 0) return;
+  wrap.style.width = `${Math.round(camNativeWidth * scale)}px`;
+  wrap.style.height = `${Math.round(camNativeHeight * scale)}px`;
+}
+
+function scheduleCameraResize() {
+  if (camResizeToken) return;
+  camResizeToken = requestAnimationFrame(() => {
+    camResizeToken = 0;
+    resizeCameraFrame();
+  });
+}
+
+function applyCameraAspect(width, height) {
+  if (!width || !height) return;
+  camNativeWidth = width;
+  camNativeHeight = height;
+  const key = `${width}:${height}`;
+  const wrap = document.getElementById('cardCam').querySelector('.cam-wrap');
+  if (key !== camAspectKey) {
+    camAspectKey = key;
+    wrap.style.setProperty('--cam-aspect-ratio', `${width} / ${height}`);
+    wrap.style.setProperty('--cam-native-width', `${width}px`);
+    wrap.style.setProperty('--cam-native-height', `${height}px`);
+  }
+  scheduleCameraResize();
+}
+
+function syncCameraAspectFromImage() {
+  const img = document.getElementById('camImg');
+  if (img.naturalWidth && img.naturalHeight) {
+    applyCameraAspect(img.naturalWidth, img.naturalHeight);
+  }
+}
+
+async function refreshCameraStatus() {
+  try {
+    const st = await api('GET', '/api/camera/status');
+    applyCameraAspect(st.width, st.height);
+    const meta = [
+      st.device || '/dev/video0',
+      `${st.width}x${st.height}`,
+      `${st.fps}fps`,
+    ];
+    if (st.error) meta.push(`err: ${st.error}`);
+    document.getElementById('camMeta').textContent = meta.join(' | ');
+  } catch (e) {}
+}
+
+function toggleCamera() {
+  const img = document.getElementById('camImg');
+  const ph  = document.getElementById('camPh');
+  const btn = document.getElementById('camBtn');
+  if (!camOn) {
+    refreshCameraStatus();
+    img.src = '/api/camera/stream?ts=' + Date.now();
+    img.style.display = 'block';
+    ph.style.display = 'none';
+    btn.classList.remove('btn-green');
+    btn.classList.add('btn-red');
+    btn.textContent = '■ 카메라 OFF';
+    camOn = true;
+    camFrameCount = 0;
+    img.addEventListener('load', _camOnFrame);
+    camFpsTimer = setInterval(_camTickFps, 1000);
+  } else {
+    img.removeEventListener('load', _camOnFrame);
+    img.src = '';
+    img.style.display = 'none';
+    ph.style.display = 'block';
+    btn.classList.remove('btn-red');
+    btn.classList.add('btn-green');
+    btn.textContent = '▶ 카메라 ON';
+    camOn = false;
+    if (camFpsTimer) { clearInterval(camFpsTimer); camFpsTimer = null; }
+    document.getElementById('camFps').textContent = '—';
+  }
+}
+function _camOnFrame() {
+  camFrameCount++;
+  syncCameraAspectFromImage();
+}
+function _camTickFps() {
+  document.getElementById('camFps').textContent = `${camFrameCount} fps`;
+  camFrameCount = 0;
+}
+
+// ========== WebSocket ==========
+let ws;
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+  ws.onmessage = (event) => {
+    const d = JSON.parse(event.data);
+    const nextStrategyName = d.strategy_name || '';
+    const nextParams = cloneData(d.strategy_params || {});
+    if (
+      d.running !== appState.running ||
+      nextStrategyName !== appState.activeStrategy ||
+      JSON.stringify(nextParams) !== JSON.stringify(appState.activeStrategyParams)
+    ) {
+      setAppState({
+        running: !!d.running,
+        activeStrategy: nextStrategyName,
+        activeStrategyParams: nextParams,
+      });
+    }
+
+    document.getElementById('valTime').textContent = d.elapsed.toFixed(1);
+    const outerShow = (d.outer_actual !== undefined && d.outer_actual !== 0) ? d.outer_actual : d.outer_rpm;
+    const innerShow = (d.inner_actual !== undefined && d.inner_actual !== 0) ? d.inner_actual : d.inner_rpm;
+    document.getElementById('valOuter').textContent = (outerShow ?? 0).toFixed(1);
+    document.getElementById('valInner').textContent = (innerShow ?? 0).toFixed(1);
+
+    if (d.sensor && Object.keys(d.sensor).length > 0) {
+      document.getElementById('valRoll').textContent  = (d.sensor.roll  ?? 0).toFixed(2);
+      document.getElementById('valPitch').textContent = (d.sensor.pitch ?? 0).toFixed(2);
+      document.getElementById('valYaw').textContent   = (d.sensor.yaw   ?? 0).toFixed(2);
+      document.getElementById('valAx').textContent    = (d.sensor.ax    ?? 0).toFixed(3);
+      document.getElementById('valAy').textContent    = (d.sensor.ay    ?? 0).toFixed(3);
+      document.getElementById('valAz').textContent    = (d.sensor.az    ?? 0).toFixed(3);
+      document.getElementById('valWx').textContent    = (d.sensor.wx    ?? 0).toFixed(2);
+      document.getElementById('valWy').textContent    = (d.sensor.wy    ?? 0).toFixed(2);
+      document.getElementById('valWz').textContent    = (d.sensor.wz    ?? 0).toFixed(2);
+    }
+
+    if (d.running) {
+      const op = (d.outer_actual !== undefined && d.outer_actual !== 0) ? d.outer_actual : d.outer_rpm;
+      const ip = (d.inner_actual !== undefined && d.inner_actual !== 0) ? d.inner_actual : d.inner_rpm;
+      chartData.labels.push(d.elapsed.toFixed(1));
+      chartData.datasets[0].data.push(op ?? 0);
+      chartData.datasets[1].data.push(ip ?? 0);
+      if (chartData.labels.length > MAX_POINTS) {
+        chartData.labels.shift();
+        chartData.datasets[0].data.shift();
+        chartData.datasets[1].data.shift();
+      }
+      // chart는 보이는 카드에서만 update (성능)
+      if (!document.getElementById('cardChart').classList.contains('collapsed')) {
+        chart.update('none');
+      }
+    }
+
+    const mc = d.metrics_cmd  || {};
+    const mm = d.metrics_meas || {};
+    const setI5 = (id, v) => {
+      const el = document.getElementById(id);
+      el.classList.remove('good','warn','bad');
+      if (v === undefined || v === null) { el.textContent = '—'; return; }
+      el.textContent = v.toFixed(3);
+      el.classList.add(colorClassI5(v));
+    };
+    setI5('I5cmd',  mc.I5);
+    setI5('I5meas', mm.I5);
+    document.getElementById('NcmdI').textContent  = (mc.n ?? 0).toLocaleString();
+    document.getElementById('NmeasI').textContent = (mm.n ?? 0).toLocaleString();
+  };
+
+  ws.onclose = () => setTimeout(connectWS, 1000);
+}
+
+// ========== 초기화 ==========
+window.addEventListener('load', async () => {
+  await refreshPorts();
+  await refreshCameraStatus();
+  const st = await api('GET', '/api/control/status');
+  setAppState({
+    running: !!st.running,
+    activeStrategy: st.strategy || '',
+    activeStrategyParams: cloneData(st.strategy_params || {}),
+    selectedStrategy: st.strategy || '',
+    strategyParams: cloneData(st.strategy_params || {}),
+    controlConfig: normaliseControlConfig(st.config),
+  });
+  await refreshStrategies();
+
+  if (st.ac_connected) {
+    document.getElementById('dotAC').classList.add('on');
+    document.getElementById('btnAcConn').disabled = true;
+    document.getElementById('btnAcDisc').disabled = false;
+  }
+  if (st.bldc_connected) {
+    document.getElementById('dotBLDC').classList.add('on');
+    document.getElementById('btnBldcConn').disabled = true;
+    document.getElementById('btnBldcDisc').disabled = false;
+  }
+  if (st.sensor_connected) {
+    document.getElementById('dotSensor').classList.add('on');
+    document.getElementById('btnSensConn').disabled = true;
+    document.getElementById('btnSensDisc').disabled = false;
+  }
+
+  connectWS();
+});
+window.addEventListener('resize', scheduleCameraResize);
+</script>
+</body>
+</html>

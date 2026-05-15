@@ -28,12 +28,15 @@ class FunctionType(str, Enum):
 
 @dataclass
 class SpeedFunctionParams:
+    enabled: bool = True
     func_type: FunctionType = FunctionType.CONSTANT
     base_speed: float = 500.0   # rpm
     amplitude: float = 300.0    # rpm
     period: float = 10.0        # seconds
 
     def calculate(self, t: float) -> float:
+        if not self.enabled:
+            return 0.0
         if self.period <= 0:
             return self.base_speed
 
@@ -51,7 +54,16 @@ class SpeedFunctionParams:
             func_val = 0.0
 
         speed = self.base_speed + self.amplitude * func_val
-        return max(0.0, speed)
+        return speed
+
+    def to_dict(self) -> dict:
+        return {
+            "enabled": self.enabled,
+            "func_type": self.func_type.value,
+            "base_speed": self.base_speed,
+            "amplitude": self.amplitude,
+            "period": self.period,
+        }
 
 
 @dataclass
@@ -67,6 +79,7 @@ class ControlState:
     inner_angle: float = 0.0        # 누적 각도 (출력축, degree)
     sensor: dict = field(default_factory=dict)
     strategy_name: str = ""         # 현재 전략 이름 (또는 "" = 속도함수 모드)
+    strategy_params: dict = field(default_factory=dict)
     metrics_cmd: dict = field(default_factory=dict)
     metrics_meas: dict = field(default_factory=dict)
 
@@ -82,6 +95,7 @@ class ControlState:
             "inner_angle": round(self.inner_angle, 2),
             "sensor": self.sensor,
             "strategy_name": self.strategy_name,
+            "strategy_params": self.strategy_params,
             "metrics_cmd": self.metrics_cmd,
             "metrics_meas": self.metrics_meas,
         }
@@ -90,6 +104,10 @@ class ControlState:
 # 감속비 (감속기 1차 출력축 기준)
 AC_GEAR_RATIO = 100   # AC Servo: 모터축 1회전 → 출력축 1/100 회전
 BLDC_GEAR_RATIO = 20  # BLDC: 모터축 1회전 → 출력축 1/20 회전
+OUTER_MAX_OUTPUT_RPM = 60.0
+INNER_MAX_OUTPUT_RPM = 200.0
+OUTER_MAX_SLEW_RPM_S = 50.0
+INNER_MAX_SLEW_RPM_S = 50.0
 
 
 class ControlLoop:
@@ -126,28 +144,17 @@ class ControlLoop:
         self._status_thread.start()
 
     def _status_poll(self):
-        last_t = time.monotonic()
+        # 제어 루프 비활성 중에는 모터가 정지 상태 → actual=0 유지.
+        # AC servo (EL7-RS400P)는 actual rpm 피드백 레지스터 미확정이라
+        # 운영 중에는 setpoint를 그대로 actual 로 사용 (C# 원본과 동일).
+        # BLDC는 정상적으로 actual을 읽지만, 제어 루프 안에서만 갱신.
         while True:
             try:
                 if not self.running:
-                    now = time.monotonic()
-                    dt = now - last_t
-                    last_t = now
-                    if self.ac.connected:
-                        ar = self.ac.get_actual_rpm()
-                        if ar is not None:
-                            self.state.outer_actual = ar / AC_GEAR_RATIO
-                    if self.bldc.connected:
-                        br = self.bldc.get_actual_rpm()
-                        if br is not None:
-                            self.state.inner_actual = br / BLDC_GEAR_RATIO
-                    # 각도 적분 (rpm × dt × 6 = deg)
-                    self.state.outer_angle += self.state.outer_actual * dt * 6.0
-                    self.state.inner_angle += self.state.inner_actual * dt * 6.0
+                    self.state.outer_actual = 0.0
+                    self.state.inner_actual = 0.0
                     if self.sensor.connected:
                         self.state.sensor = self.sensor.get_data()
-                else:
-                    last_t = time.monotonic()
             except Exception:
                 pass
             time.sleep(0.2)
@@ -219,8 +226,31 @@ class ControlLoop:
             self.stop()
         self.strategy = strategy
         self.state.strategy_name = strategy.name if strategy is not None else ""
+        if strategy is None:
+            self.state.strategy_params = {}
         if was_running:
             self.start()
+
+    def set_strategy_params(self, params: dict | None) -> None:
+        self.state.strategy_params = dict(params or {})
+
+    @staticmethod
+    def _apply_func_config(params: SpeedFunctionParams, cfg) -> None:
+        params.enabled = getattr(cfg, "enabled", True)
+        params.func_type = FunctionType(cfg.func_type)
+        params.base_speed = cfg.base_speed
+        params.amplitude = cfg.amplitude
+        params.period = cfg.period
+
+    def apply_speed_config(self, outer_cfg, inner_cfg) -> None:
+        self._apply_func_config(self.outer_func, outer_cfg)
+        self._apply_func_config(self.inner_func, inner_cfg)
+
+    def speed_config_snapshot(self) -> dict:
+        return {
+            "outer": self.outer_func.to_dict(),
+            "inner": self.inner_func.to_dict(),
+        }
 
     def get_sphere_points(self, source: str = "cmd", max_points: int = 800) -> list:
         with self._metrics_lock:
@@ -236,6 +266,17 @@ class ControlLoop:
                 "strategy": self.state.strategy_name,
             }
 
+    @staticmethod
+    def _slew_limit(target: float, current: float, max_rate_rpm_s: float, dt: float) -> float:
+        if dt <= 0.0 or max_rate_rpm_s <= 0.0:
+            return target
+        max_delta = max_rate_rpm_s * dt
+        if target > current + max_delta:
+            return current + max_delta
+        if target < current - max_delta:
+            return current - max_delta
+        return target
+
     def _loop(self):
         t0 = time.monotonic()
         last_t = t0
@@ -243,6 +284,10 @@ class ControlLoop:
         # Commanded-angle integration (for paper-fidelity g_cmd metric)
         theta_cmd_rad = 0.0
         phi_cmd_rad = 0.0
+        theta_exec_rad = 0.0
+        phi_exec_rad = 0.0
+        outer_cmd_rpm = 0.0
+        inner_cmd_rpm = 0.0
         rpm_to_rad_s = 2.0 * math.pi / 60.0
 
         while not self._stop_event.is_set():
@@ -253,17 +298,23 @@ class ControlLoop:
 
             # 속도 계산 — 전략 우선, 없으면 속도함수
             if self.strategy is not None:
-                # Strategy expects current commanded θ_inner (rad)
-                outer_signed, inner_signed = self.strategy.step(t, theta_cmd_rad)
+                # Strategy feedback must use the angle actually executed by the mechanism.
+                outer_target_rpm, inner_target_rpm = self.strategy.step(t, theta_exec_rad)
             else:
-                outer_signed = self.outer_func.calculate(t)
-                inner_signed = self.inner_func.calculate(t)
+                outer_target_rpm = self.outer_func.calculate(t)
+                inner_target_rpm = self.inner_func.calculate(t)
 
-            # 모터 명령용: |RPM| 으로 클램프 (현 하드웨어는 단방향)
-            outer_rpm = max(0.0, min(abs(outer_signed), 3000.0))
-            inner_rpm = max(0.0, min(abs(inner_signed), 3000.0))
-            ac_motor_rpm = int(min(outer_rpm * AC_GEAR_RATIO, 6000))
-            bldc_motor_rpm = int(min(inner_rpm * BLDC_GEAR_RATIO, 4000))
+            outer_cmd_rpm = self._slew_limit(
+                outer_target_rpm, outer_cmd_rpm, OUTER_MAX_SLEW_RPM_S, dt
+            )
+            inner_cmd_rpm = self._slew_limit(
+                inner_target_rpm, inner_cmd_rpm, INNER_MAX_SLEW_RPM_S, dt
+            )
+            outer_cmd_rpm = max(-OUTER_MAX_OUTPUT_RPM, min(outer_cmd_rpm, OUTER_MAX_OUTPUT_RPM))
+            inner_cmd_rpm = max(-INNER_MAX_OUTPUT_RPM, min(inner_cmd_rpm, INNER_MAX_OUTPUT_RPM))
+
+            ac_motor_rpm = int(max(-6000.0, min(outer_cmd_rpm * AC_GEAR_RATIO, 6000.0)))
+            bldc_motor_rpm = int(max(-4000.0, min(inner_cmd_rpm * BLDC_GEAR_RATIO, 4000.0)))
 
             # 모터 명령 전송
             try:
@@ -278,29 +329,36 @@ class ControlLoop:
             except Exception:
                 pass
 
-            # 명령각 적분 (signed) — g_cmd 메트릭용
-            theta_cmd_rad += inner_signed * rpm_to_rad_s * dt
-            phi_cmd_rad   += outer_signed * rpm_to_rad_s * dt
+            # 실기 적용 후 명령각 적분 (signed) — g_cmd 메트릭용
+            theta_cmd_rad += inner_cmd_rpm * rpm_to_rad_s * dt
+            phi_cmd_rad   += outer_cmd_rpm * rpm_to_rad_s * dt
 
-            # 실측 RPM (출력축으로 환산)
+            # 실측 RPM
+            outer_actual = outer_cmd_rpm
+            inner_actual = inner_cmd_rpm
             try:
                 if self.ac.connected:
                     ar = self.ac.get_actual_rpm()
                     if ar is not None:
-                        self.state.outer_actual = ar / AC_GEAR_RATIO
+                        outer_actual = ar / AC_GEAR_RATIO
             except Exception:
                 pass
             try:
                 if self.bldc.connected:
                     br = self.bldc.get_actual_rpm()
                     if br is not None:
-                        self.state.inner_actual = br / BLDC_GEAR_RATIO
+                        inner_actual = br / BLDC_GEAR_RATIO
             except Exception:
                 pass
 
-            # 각도 적분 (실측 RPM × dt × 6 = deg) — 표시용
-            self.state.outer_angle += self.state.outer_actual * dt * 6.0
-            self.state.inner_angle += self.state.inner_actual * dt * 6.0
+            self.state.outer_actual = outer_actual
+            self.state.inner_actual = inner_actual
+
+            # 각도 적분 (실측 RPM) — 전략 피드백/표시용
+            phi_exec_rad += outer_actual * rpm_to_rad_s * dt
+            theta_exec_rad += inner_actual * rpm_to_rad_s * dt
+            self.state.outer_angle = math.degrees(phi_exec_rad)
+            self.state.inner_angle = math.degrees(theta_exec_rad)
 
             # 메트릭 push — 매 틱
             gx, gy, gz = gravity_vector_from_angles(theta_cmd_rad, phi_cmd_rad)
@@ -324,8 +382,8 @@ class ControlLoop:
 
             # 상태 업데이트 (signed RPM 그대로 보고)
             self.state.elapsed = t
-            self.state.outer_rpm = outer_signed
-            self.state.inner_rpm = inner_signed
+            self.state.outer_rpm = outer_cmd_rpm
+            self.state.inner_rpm = inner_cmd_rpm
             self.state.sensor = sensor_data
 
             # 다음 틱까지 대기

@@ -6,6 +6,7 @@
 """
 
 import asyncio
+import glob
 import json
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +21,7 @@ from pydantic import BaseModel
 
 from modbus_rtu import ACServo, BLDCMotor
 from sensor import WitMotionSensor
-from control_loop import ControlLoop, FunctionType, SpeedFunctionParams
+from control_loop import ControlLoop
 from strategies import STRATEGY_REGISTRY, STRATEGY_PRESETS, make_strategy
 from camera import camera
 
@@ -51,6 +52,22 @@ STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+def _safe_comports():
+    try:
+        return list(serial.tools.list_ports.comports())
+    except Exception:
+        ports = []
+        for pattern in ("/dev/ttyUSB*", "/dev/ttyACM*", "/dev/ttyS*"):
+            for path in sorted(glob.glob(pattern)):
+                ports.append(type("PortInfo", (), {
+                    "device": path,
+                    "vid": None,
+                    "pid": None,
+                    "location": None,
+                })())
+        return ports
+
+
 # === Pydantic 모델 ===
 
 class PortConfig(BaseModel):
@@ -58,7 +75,13 @@ class PortConfig(BaseModel):
     baudrate: int = 38400
 
 
+class SensorPortConfig(BaseModel):
+    port: str
+    baudrate: int = 115200
+
+
 class SpeedFuncConfig(BaseModel):
+    enabled: bool = True
     func_type: str = "constant"
     base_speed: float = 500
     amplitude: float = 300
@@ -87,11 +110,17 @@ async def index():
     return FileResponse(str(STATIC_DIR / "index.html"))
 
 
+@app.get("/m")
+@app.get("/mobile")
+async def mobile():
+    return FileResponse(str(STATIC_DIR / "mobile.html"))
+
+
 # === 시리얼 포트 목록 ===
 
 @app.get("/api/ports")
 async def list_ports():
-    ports = sorted([p.device for p in serial.tools.list_ports.comports()])
+    ports = sorted([p.device for p in _safe_comports()])
     return {"ports": ports}
 
 
@@ -105,7 +134,7 @@ async def detect_ports():
     result = {"ac_servo": None, "bldc": None, "sensor": None}
     bldc_candidates = []  # (interface_num, device_path)
 
-    for p in serial.tools.list_ports.comports():
+    for p in _safe_comports():
         if p.vid is None or p.pid is None:
             continue
         vid, pid = p.vid, p.pid
@@ -160,6 +189,8 @@ async def ac_comm_test():
     if resp:
         return {"ok": True, "response": resp.hex(), "length": len(resp)}
     return {"ok": False, "error": "No response"}
+
+
 
 
 @app.post("/api/ac/diagnose")
@@ -278,10 +309,12 @@ async def bldc_comm_test():
     return {"ok": False, "error": "No response"}
 
 
+
+
 # === 센서 연결 ===
 
 @app.post("/api/sensor/connect")
-async def sensor_connect(config: PortConfig):
+async def sensor_connect(config: SensorPortConfig):
     try:
         sensor.connect(config.port, config.baudrate)
         return {"ok": True, "connected": sensor.connected}
@@ -299,16 +332,16 @@ async def sensor_disconnect():
 
 @app.post("/api/control/start")
 async def control_start(config: ControlConfig):
-    def apply(params: SpeedFunctionParams, cfg: SpeedFuncConfig):
-        params.func_type = FunctionType(cfg.func_type)
-        params.base_speed = cfg.base_speed
-        params.amplitude = cfg.amplitude
-        params.period = cfg.period
+    control.apply_speed_config(config.outer, config.inner)
+    if not control.running:
+        control.start()
+    return {"ok": True, "running": True, "config": control.speed_config_snapshot()}
 
-    apply(control.outer_func, config.outer)
-    apply(control.inner_func, config.inner)
-    control.start()
-    return {"ok": True, "running": True}
+
+@app.post("/api/control/config")
+async def control_config(config: ControlConfig):
+    control.apply_speed_config(config.outer, config.inner)
+    return {"ok": True, "running": control.running, "config": control.speed_config_snapshot()}
 
 
 @app.post("/api/control/stop")
@@ -325,6 +358,8 @@ async def control_status():
         "bldc_connected": bldc_motor.connected,
         "sensor_connected": sensor.connected,
         "strategy": control.state.strategy_name,
+        "strategy_params": control.state.strategy_params,
+        "config": control.speed_config_snapshot(),
     }
 
 
@@ -340,6 +375,7 @@ async def list_strategies():
             "name": name,
             "description": preset.get("description", ""),
             "params": preset.get("params", {}),
+            "formula": preset.get("formula", []),
         })
     return {"strategies": items, "current": control.state.strategy_name}
 
@@ -349,6 +385,7 @@ async def set_strategy(cfg: StrategyConfig):
     """전략을 설정. name='' 또는 'none' 이면 속도함수 모드로 복귀."""
     if not cfg.name or cfg.name.lower() == "none":
         control.set_strategy(None)
+        control.set_strategy_params({})
         return {"ok": True, "strategy": ""}
     if cfg.name not in STRATEGY_REGISTRY:
         return {"ok": False, "error": f"Unknown strategy: {cfg.name}"}
@@ -358,6 +395,7 @@ async def set_strategy(cfg: StrategyConfig):
         params = {**preset, **(cfg.params or {})}
         strat = make_strategy(cfg.name, **params)
         control.set_strategy(strat)
+        control.set_strategy_params(params)
         return {"ok": True, "strategy": cfg.name, "params": params}
     except Exception as e:
         return {"ok": False, "error": str(e)}

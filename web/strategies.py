@@ -364,28 +364,52 @@ STRATEGY_PRESETS = {
     "constant": {
         "description": "상수 속도 (재현용 baseline) — I(5°)≈14.6, D_std≈2.03",
         "params": {"inner_rad_s": 0.5, "outer_rad_s": 0.1},
+        "formula": [
+            "Outer: ω2 = outer_rad_s",
+            "Inner: ω1 = inner_rad_s",
+        ],
     },
     "reciprocal_sinusoidal": {
         "description": "Kim et al. (2026) 권장 — I(5°)≈4.50, D_std≈0.40",
         "params": {"w_min": 0.1, "w_max": 0.5, "w2_base": 0.1},
+        "formula": [
+            "Outer: ω2 = ω2,base",
+            "Inner: ω1(θ) = min(ω_min / |cos θ|, ω_max)",
+        ],
     },
     "halton": {
         "description": "Halton 준난수 — 적도 과집중, I(5°)≈0.03",
         "params": {"w_min": 0.1, "w_max": 0.5, "w2_base": 0.1},
+        "formula": [
+            "Outer: ω2 = ω2,base",
+            "Inner: ω1 = sign(Δθ) · clip(|Δθ| / T_horizon, ω_min, ω_max)",
+        ],
     },
     "adaptive_blend": {
         "description": "극관 최적 — I(5°)≈0.99 (T_switch=30s, α=0.778)",
         "params": {"w_min": 0.1, "w_max": 0.5, "w2_base": 0.1,
                    "t_switch_s": 30.0, "alpha": 0.778},
+        "formula": [
+            "Outer: ω2 = ω2,base",
+            "Inner: α·Halton + (1-α)·Reciprocal, switched every T_switch",
+        ],
     },
     "fibonacci_lattice_dwell": {
         "description": "★ 권장 — 위도 균일도 최적 (D_std≈0.087, I(5°)≈1.17)",
         "params": {"w_min": 0.1, "w_max": 0.5, "w2_base": 0.1,
                    "N_points": 500, "T_dwell_s": 5.0},
+        "formula": [
+            "Outer: ω2 = ω2,base",
+            "Inner: transit with clip(|Δθ| / T_horizon, ω_min, ω_max), then dwell for T_dwell",
+        ],
     },
     "motor2_comodulation": {
         "description": "taSMG 최단 — settling 4.15h (단, I(5°)≈4.50)",
         "params": {"w_min": 0.1, "w_max": 0.5, "w2_base": 0.1, "w2_min": 0.01},
+        "formula": [
+            "Outer: ω2(θ) = max(ω2,base · |cos θ|, ω2,min)",
+            "Inner: ω1(θ) = min(ω_min / |cos θ|, ω_max)",
+        ],
     },
 }
 
