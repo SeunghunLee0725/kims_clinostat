@@ -34,8 +34,27 @@ Output:
 
 - `dist\ClinostatController\ClinostatController.exe`
 
+## Build Installer on Windows
+
+1. Install Inno Setup 6.
+2. Build the app bundle first, or let the installer script build it automatically.
+3. Run:
+
+```bat
+build_installer.bat
+```
+
+Output:
+
+- `installer_output\ClinostatController-Setup-0.1.0.exe`
+
+Installer script:
+
+- `installer\ClinostatController.iss`
+
 ## Notes
 
 - Camera defaults to device `0` on Windows.
 - Saved run JSON files are written under `%LOCALAPPDATA%\ClinostatController\runs` when bundled.
 - Serial auto-detect still prefers USB VID/PID matches when pyserial reports them.
+- Final installer build must be executed on Windows because Inno Setup is Windows-only.

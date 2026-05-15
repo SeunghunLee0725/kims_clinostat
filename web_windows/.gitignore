@@ -6,6 +6,7 @@ __pycache__/
 runs/
 build/
 dist/
+installer_output/
 *.spec
 *.swp
 .DS_Store
