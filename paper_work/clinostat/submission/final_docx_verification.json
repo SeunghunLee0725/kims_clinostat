@@ -1,0 +1,70 @@
+{
+  "manuscript_main_npj_microgravity.docx": {
+    "exists": true,
+    "size_bytes": 2795481,
+    "paragraphs": 201,
+    "tables": 8,
+    "embedded_media": 7,
+    "first_paragraph": "Three-objective trade-offs in software-controlled two-axis clinostat microgravity simulation"
+  },
+  "supplementary_information_npj_microgravity.docx": {
+    "exists": true,
+    "size_bytes": 39345,
+    "paragraphs": 24,
+    "tables": 3,
+    "embedded_media": 0,
+    "first_paragraph": "Supplementary Information"
+  },
+  "cover_letter_npj_microgravity.docx": {
+    "exists": true,
+    "size_bytes": 37936,
+    "paragraphs": 19,
+    "tables": 0,
+    "embedded_media": 0,
+    "first_paragraph": "[Date]"
+  },
+  "manuscript_consistency": {
+    "figure_links": [
+      "figures/Fig1_saturation_integrated.png",
+      "figures/Fig2_complementary_integrated.png",
+      "figures/Fig3_ratio_sweep_integrated.png",
+      "figures/Fig4_density_bands_integrated.png",
+      "figures/Fig5_pareto_fibonacci_integrated.png",
+      "figures/Fig6_tasmg_integrated.png",
+      "figures/Fig7_sphere_integrated.png"
+    ],
+    "missing_figures": [],
+    "references_count": 26,
+    "uncited_references": [],
+    "cited_missing_references": [],
+    "first_citation_unique_order": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "word_count_approx": 8634
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "table": [
+    {
+      "ratio": 1,
+      "alpha_empirical": 0.86,
+      "alpha_theoretical": 0.9322,
+      "I5_blend": 0.0113,
+      "I5_reciprocal": 14.5874,
+      "I5_halton": 0.0113
+    },
+    {
+      "ratio": 2,
+      "alpha_empirical": 0.84,
+      "alpha_theoretical": 0.9038,
+      "I5_blend": 0.7216,
+      "I5_reciprocal": 10.1602,
+      "I5_halton": 0.0252
+    },
+    {
+      "ratio": 3,
+      "alpha_empirical": 0.79,
+      "alpha_theoretical": 0.8639,
+      "I5_blend": 0.9409,
+      "I5_reciprocal": 7.2406,
+      "I5_halton": 0.0172
+    },
+    {
+      "ratio": 4,
+      "alpha_empirical": 0.9,
+      "alpha_theoretical": 0.8251,
+      "I5_blend": 0.6661,
+      "I5_reciprocal": 5.5584,
+      "I5_halton": 0.0336
+    },
+    {
+      "ratio": 5,
+      "alpha_empirical": 0.86,
+      "alpha_theoretical": 0.7835,
+      "I5_blend": 0.8701,
+      "I5_reciprocal": 4.4966,
+      "I5_halton": 0.0336
+    },
+    {
+      "ratio": 7,
+      "alpha_empirical": 0.75,
+      "alpha_theoretical": 0.699,
+      "I5_blend": 1.0599,
+      "I5_reciprocal": 3.24,
+      "I5_halton": 0.0354
+    },
+    {
+      "ratio": 10,
+      "alpha_empirical": 0.7,
+      "alpha_theoretical": 0.56,
+      "I5_blend": 0.9712,
+      "I5_reciprocal": 2.2213,
+      "I5_halton": 0.0405
+    },
+    {
+      "ratio": 15,
+      "alpha_empirical": 0.74,
+      "alpha_theoretical": 0.3782,
+      "I5_blend": 0.9471,
+      "I5_reciprocal": 1.5811,
+      "I5_halton": 0.0445
+    },
+    {
+      "ratio": 20,
+      "alpha_empirical": 0.65,
+      "alpha_theoretical": 0.2595,
+      "I5_blend": 0.9774,
+      "I5_reciprocal": 1.3318,
+      "I5_halton": 0.0529
+    },
+    {
+      "ratio": 30,
+      "alpha_empirical": 0.51,
+      "alpha_theoretical": 0.1634,
+      "I5_blend": 1.0147,
+      "I5_reciprocal": 1.1826,
+      "I5_halton": 0.065
+    },
+    {
+      "ratio": 40,
+      "alpha_empirical": 0.48,
+      "alpha_theoretical": 0.0538,
+      "I5_blend": 0.9957,
+      "I5_reciprocal": 1.0526,
+      "I5_halton": 0.0752
+    }
+  ],
+  "fit_model": "hill",
+  "coefficients": {
+    "a": 0.8668300743377959,
+    "b": 45.020016700994645,
+    "c": 1.2645435681698023
+  },
+  "R2": 0.9093802673678685,
+  "equation_str": "\u03b1(r) = 0.8668 / (1 + (r/45.0200)^1.2645)"
+}
